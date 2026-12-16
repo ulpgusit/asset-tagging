@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#14181f"/>
+<g id="tanda">
+<path fill="#ffd21f" d="M256 448C256 448 120 318 120 204A136 136 0 0 1 392 204C392 318 256 448 256 448Z"/>
+<g fill="#14181f"><rect x="244" y="112" width="24" height="216" rx="6"/><rect x="172" y="158" width="168" height="22" rx="6"/><rect x="178" y="126" width="20" height="38" rx="7"/><rect x="314" y="126" width="20" height="38" rx="7"/></g>
+<path d="M196 176L250 230M316 176L262 230" stroke="#14181f" stroke-width="12" stroke-linecap="round"/>
+</g>
+</svg>

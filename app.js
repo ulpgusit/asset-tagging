@@ -672,7 +672,7 @@ function tampilPasang() {
     : /Android/.test(navigator.userAgent) ? '<p><small>Untuk memasang di HP: buka menu titik tiga di Chrome, lalu pilih Instal aplikasi atau Tambahkan ke layar utama.</small></p>' : '';
 }
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); ajakan = e; tampilPasang(); });
-addEventListener('appinstalled', () => { ajakan = null; tampilPasang(); toast('Aplikasi terpasang. Buka lewat ikon Mapping Aset di HP.'); });
+addEventListener('appinstalled', () => { ajakan = null; tampilPasang(); toast('Aplikasi terpasang. Buka lewat ikon Tagging Aset di HP.'); });
 /* ---------- Izin kamera dan lokasi: minta otomatis, pandu bila ditolak ---------- */
 async function statusIzin(name) { try { return (await navigator.permissions.query({name})).state; } catch { return 'unknown'; } }
 async function mintaIzin() {

@@ -1,4 +1,4 @@
-# Mapping Aset JTM
+# Tagging Aset JTM
 
 Aplikasi web untuk mencatat aset jaringan tegangan menengah di lapangan: titik GPS, pilihan ketuk, dan foto. Bisa dipakai tanpa sinyal setelah pernah dibuka. Hasilnya file Excel, KMZ, atau GPX.
 

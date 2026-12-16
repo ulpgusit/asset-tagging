@@ -1,7 +1,7 @@
 {
   "id": "/inspeksi-aset",
-  "name": "Mapping Aset JTM",
-  "short_name": "Mapping Aset",
+  "name": "Tagging Aset JTM",
+  "short_name": "Tagging Aset",
   "description": "Catat tiang, trafo, dan peralatan jaringan dengan GPS, pilihan ketuk, dan foto. Hasilnya file Excel, KMZ, atau GPX.",
   "lang": "id",
   "dir": "ltr",

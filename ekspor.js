@@ -33,5 +33,5 @@ async function buatKmz(daftar, judul, lapor = () => {}) {
 
 function buatGpx(daftar, judul) {
   const titik = daftar.map(r => `<wpt lat="${r.lat}" lon="${r.lon}"><name>${xesc(r.nama || r.kode)}</name><desc>${xesc(isian(r).filter(([k]) => !['Nama', 'Latitude', 'Longitude'].includes(k)).map(([k, v]) => `${k}: ${v}`).join('; '))}</desc><type>${xesc(jenisOf(r.jenis).nama)}</type></wpt>`).join('\n');
-  return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Mapping Aset JTM" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${xesc(judul)}</name></metadata>\n${titik}\n</gpx>`], {type: GPX_TYPE});
+  return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Tagging Aset JTM" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${xesc(judul)}</name></metadata>\n${titik}\n</gpx>`], {type: GPX_TYPE});
 }

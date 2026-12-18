@@ -96,13 +96,15 @@ const untukEkspor = () => recs.filter(r => r.ubah > (cfg.ekspor[ulpRec(r) + '|' 
 
 /* ---------- Pesan ---------- */
 let toastT;
-function toast(msg, label, fn) {
+// lama: berapa milidetik tampil (bawaan 4 detik, 8 detik bila ada tombol); tipis: latar semi transparan
+function toast(msg, label, fn, lama, tipis) {
   const t = $('toast'); clearTimeout(toastT);
   if (t.matches(':popover-open')) t.hidePopover();
+  t.classList.toggle('tipis', !!tipis);
   t.innerHTML = `<span>${esc(msg)}</span>` + (label ? `<button>${esc(label)}</button>` : '');
   if (label) t.querySelector('button').onclick = () => { t.hidePopover(); fn(); };
   ([...document.querySelectorAll('dialog[open]')].find(d => d.id === 'dForm') || document.querySelector('dialog[open]') || document.body).append(t); // di dalam dialog supaya tombolnya bisa ditekan
-  t.showPopover(); toastT = setTimeout(() => t.matches(':popover-open') && t.hidePopover(), label ? 8000 : 4000);
+  t.showPopover(); toastT = setTimeout(() => t.matches(':popover-open') && t.hidePopover(), lama || (label ? 8000 : 4000));
 }
 
 /* ---------- GPS ---------- */
@@ -527,7 +529,7 @@ function tandaKamera() {
 $('kamBalik').onclick = $('kamBalikF').onclick = () => {
   cfg.kamDepan = !cfg.kamDepan; saveCfg(); tandaKamera();
   aliran?.getTracks().forEach(t => t.stop()); pasangAliran(null); sentuh = Date.now(); aturKamera(true);
-  toast(cfg.kamDepan ? 'Kamera depan' : 'Kamera belakang');
+  toast(cfg.kamDepan ? 'Kamera depan' : 'Kamera belakang', null, null, 1000, true);
 };
 tandaKamera();
 let ukurKini = null;

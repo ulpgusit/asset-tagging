@@ -35,6 +35,40 @@ function cariArea(t) {
   });
 }
 
+/* Alamat untuk cap foto: {jalan, desa, kab}. Disimpan di HP; antrean dan jedanya sama dengan nama area. */
+const ALAMAT_JARAK = 25;       // meter; dalam jarak ini alamat tersimpan dipakai lagi
+let alamatSimpan = [];
+try { alamatSimpan = JSON.parse(localStorage.getItem('alamat')) || []; } catch {}
+function susunAlamat(a) {
+  const rapi = s => String(s || '').replace(/\b(i{1,3}|iv|vi{0,3}|ix|x)\b/gi, m => m.toUpperCase()).trim();
+  const jalan = rapi(a.road || a.pedestrian || a.residential || a.footway || a.path);
+  const desa = rapi(a.village || a.hamlet || a.suburb || a.neighbourhood || a.quarter || a.town);
+  let kab = '';
+  if (a.county) kab = /^(kabupaten|kab\.)/i.test(a.county) ? a.county : 'Kabupaten ' + a.county.replace(/\s*Regency$/i, '');
+  else if (a.city) kab = /^kota\b/i.test(a.city) ? a.city : 'Kota ' + a.city.replace(/\s*City$/i, '');
+  else kab = a.municipality || a.state_district || '';
+  return {jalan, desa, kab: rapi(kab)};
+}
+function alamatTitik(t) {
+  return areaAntre = areaAntre.then(async () => {
+    let dekat = null, batas = ALAMAT_JARAK;
+    for (const a of alamatSimpan) { const d = meter(t, a); if (d <= batas) { batas = d; dekat = a.alamat; } }
+    if (dekat) return dekat;
+    if (!navigator.onLine || Date.now() - areaGagal < 30000) return null;
+    try {
+      const tunggu = areaMinta + 1500 - Date.now(); if (tunggu > 0) await new Promise(r => setTimeout(r, tunggu));
+      areaMinta = Date.now();
+      const batal = new AbortController(), jam = setTimeout(() => batal.abort(), 8000);
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${t.lat.toFixed(6)}&lon=${t.lon.toFixed(6)}&zoom=18&addressdetails=1&accept-language=id`, {signal: batal.signal});
+      if (!r.ok) throw Error(r.status);
+      const alamat = susunAlamat((await r.json()).address || {}); clearTimeout(jam);
+      alamatSimpan.push({lat: t.lat, lon: t.lon, alamat}); alamatSimpan = alamatSimpan.slice(-500);
+      try { localStorage.setItem('alamat', JSON.stringify(alamatSimpan)); } catch {}
+      return alamat;
+    } catch { areaGagal = Date.now(); return null; }
+  });
+}
+
 /* Nama area di bawah kamera */
 let areaKini = null, areaTitik = null, areaSibuk = false;
 async function tampilArea() {

@@ -50,6 +50,7 @@ const IKON = {
   lain: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M17.500 14v7M14 17.500h7"/>',
   data: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   ekspor: '<path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/>',
+  unduh: '<path d="M12 3v12M7 10l5 5 5-5M4 14v6h16v-6"/>',
   bagi: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.600 10.500l6.800-4M8.600 13.500l6.800 4"/>',
   turun: '<path d="M5 9l7 7 7-7"/>',
   naik: '<path d="M5 15l7-7 7 7"/>',
@@ -371,8 +372,17 @@ $('fFoto').onclick = () => {
 };
 $('inForm').onchange = e => {
   const file = e.target.files[0]; e.target.value = '';
-  if (file && f && isianBenar()) simpanForm(kecilkan(file, SISI_SIMPAN, MUTU_SIMPAN).then(x => x.blob));
+  if (file && f && isianBenar()) simpanForm(fotoDariFile(file));
 };
+// Waktu dan koordinat GPS saat foto diambil, ditempel ke gambarnya (blob.info) lalu disimpan bersama foto.
+const infoSekarang = () => ({t: Date.now(), ...(gpsFresh() && {lat: +pos.lat.toFixed(7), lon: +pos.lon.toFixed(7), acc: Math.round(pos.acc)})});
+// Foto dari kamera bawaan HP: pakai lokasi dan waktu yang ditulis kamera di file bila ada.
+async function fotoDariFile(file) {
+  const e = exifJpg(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer())) || {}, kini = infoSekarang();
+  const info = Number.isFinite(e.lat) && Number.isFinite(e.lon) && (e.lat || e.lon) ? {t: e.t || kini.t, lat: +e.lat.toFixed(7), lon: +e.lon.toFixed(7)} : {...kini, t: e.t || (Date.now() - file.lastModified < 600000 ? file.lastModified : kini.t)};
+  const {blob} = await kecilkan(file, SISI_SIMPAN, MUTU_SIMPAN);
+  return Object.assign(blob, {info});
+}
 $('fDel').onclick = () => hapus(recs.find(x => x.id === f.id));
 async function hapus(r) {
   try { await dbDo(s => s.delete(r.id)); } catch { return toast('Gagal menghapus.'); }
@@ -441,9 +451,10 @@ function simpanCepat(t, foto) {
   else tulis.catch(() => {});
 }
 async function lampirkan(id, blob) {
-  const fid = crypto.randomUUID();
-  await dbDo(s => s.put({id: fid, blob, t: Date.now()}), 'foto');
+  const fid = crypto.randomUUID(), info = blob.info || {t: Date.now()};
+  await dbDo(s => s.put({id: fid, blob, ...info}), 'foto');
   const r = recs.find(x => x.id === id); if (!r) return;
+  siapkanAlamat(fid, Number.isFinite(info.lat) ? info : r); // selagi ada sinyal, supaya cap foto lengkap walau nanti tanpa sinyal
   r.foto = [...(r.foto || []), fid]; r.ubah = Date.now();
   if (f?.id === id) { f.foto.push(fid); renderForm(); } // sedang diubah: jangan sampai fotonya tertimpa
   await dbDo(s => s.put(r)); renderCepat();
@@ -545,10 +556,10 @@ $('kamForm').onclick = () => { if (!aliran) { sentuh = Date.now(); return aturKa
 function jepret() { // janji berisi foto, atau null bila kamera belum siap
   const v = $('dForm').open && $('videoForm').videoWidth ? $('videoForm') : $('video');
   if (!aliran || !v.videoWidth) { sentuh = Date.now(); aturKamera(true); toast('Kamera sedang dinyalakan. Tekan Foto lagi.'); return null; }
-  const k = Math.min(1, SISI_SIMPAN / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  const k = Math.min(1, SISI_SIMPAN / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'), info = infoSekarang();
   c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(Error('foto')), 'image/jpeg', MUTU_SIMPAN));
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(Object.assign(b, {info})) : no(Error('foto')), 'image/jpeg', MUTU_SIMPAN));
 }
 
 $('kamera').onclick = () => {
@@ -561,7 +572,7 @@ $('kamera').onclick = () => {
 };
 $('inCepat').onchange = e => {
   const file = e.target.files[0]; e.target.value = '';
-  if (file) simpanCepat(titik() || posKlik, kecilkan(file, SISI_SIMPAN, MUTU_SIMPAN).then(x => x.blob));
+  if (file) simpanCepat(titik() || posKlik, fotoDariFile(file));
 };
 
 /* ---------- Penyulang, section, layer ---------- */
@@ -625,26 +636,45 @@ $('cB').onclick = e => {
 };
 
 /* ---------- Daftar data ---------- */
-let filter = '', filterU = '', limit = 200;
-const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => ulpRec(r) === filterU && (!filter || r.penyulang === filter) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
+let filter = '', filterU = '', filterHari = '', limit = 200;
+// Hari dicatat = tanggal data dibuat (atau dimuat dari file) di HP ini
+const hariRec = r => new Date(r.buat || r.ubah || 0).toLocaleDateString('sv');
+function labelHari(h) {
+  const kmrn = new Date(); kmrn.setDate(kmrn.getDate() - 1);
+  if (h === hariIni()) return 'Hari ini';
+  if (h === kmrn.toLocaleDateString('sv')) return 'Kemarin';
+  const [y, m, d] = h.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('id', {weekday: 'short', day: 'numeric', month: 'short', ...(y !== new Date().getFullYear() && {year: 'numeric'})});
+}
+const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => ulpRec(r) === filterU && (!filter || r.penyulang === filter) && (!filterHari || hariRec(r) === filterHari) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
+// Mode pilih: pengguna mencentang aset satu per satu untuk dipindah
+let memilihData = false; const dipilih = new Set();
+const sasaranPindah = rows => memilihData ? rows.filter(r => dipilih.has(r.id)) : rows;
 function renderData() {
   filterU = pilihUlpAda(filterU);
   const us = ulpAda(), ps = unik(recs.filter(r => ulpRec(r) === filterU).map(r => r.penyulang));
   if (filter && !ps.includes(filter)) filter = '';
+  const hs = unik(recs.filter(r => ulpRec(r) === filterU && (!filter || r.penyulang === filter)).map(hariRec)).sort().reverse();
+  if (filterHari && !hs.includes(filterHari)) filterHari = '';
   $('dF').innerHTML = (us.length > 1 ? us.map(u => `<button data-u="${esc(u)}" class="${u === filterU ? 'on' : ''}">ULP ${esc(u)}</button>`).join('') + '<span class="pisah"></span>' : '')
     + (ps.length > 1 ? ['', ...ps].map(p => `<button data-p="${esc(p)}" class="${p === filter ? 'on' : ''}">${esc(p || 'Semua penyulang')}</button>`).join('') : '');
-  const rows = recs.filter(cocok()).reverse();
+  $('dH').innerHTML = hs.length > 1 ? ['', ...hs].map(h => `<button data-h="${h}" class="${h === filterHari ? 'on' : ''}">${h ? labelHari(h) : 'Semua hari'}</button>`).join('') : '';
+  const rows = recs.filter(cocok()).reverse(), n = sasaranPindah(rows).length;
   $('dXlsx').disabled = $('dKmz').disabled = !rows.length;
   const count = JENIS.map(j => [j.nama, rows.filter(r => r.jenis === j.id).length]).filter(x => x[1]);
   $('dS').textContent = rows.length ? count.map(([n, c]) => `${c} ${n}`).join(', ') : recs.length ? 'Tidak ada data yang cocok.' : 'Belum ada data. Tekan Foto atau Simpan untuk mencatat aset pertama.';
-  $('dP').innerHTML = !rows.length ? '' : pindahData ? `<h3>Pindahkan ${rows.length} data ke</h3>${pilihTujuan(pindahData.u, pindahData.p, 'm')}<div class="row" style="margin-top:12px"><button data-k="mBatal">Batal</button><button class="go" data-k="mOk" ${pindahData.p ? '' : 'disabled'}>Pindahkan</button></div>`
-    : `<div class="chips"><button data-k="mBuka">Pindahkan ${rows.length} data ke penyulang lain</button></div>`;
-  $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis); return `<button data-id="${esc(r.id)}"><span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
+  const semua = rows.length && rows.every(r => dipilih.has(r.id));
+  $('dP').innerHTML = !rows.length ? '' : pindahData ? `<h3>Pindahkan ${n} data ke</h3>${pilihTujuan(pindahData.u, pindahData.p, 'm')}<div class="row" style="margin-top:12px"><button data-k="mBatal">Batal</button><button class="go" data-k="mOk" ${pindahData.p ? '' : 'disabled'}>Pindahkan</button></div>`
+    : memilihData ? `<p class="pilihInfo"><b>${n} dipilih.</b> Ketuk aset di daftar untuk memilih atau membatalkan.</p><div class="chips"><button data-k="mSemua">${semua ? 'Kosongkan pilihan' : `Pilih semua (${rows.length})`}</button><button data-k="mSelesai">Batal pilih</button><button class="go" data-k="mBuka" ${n ? '' : 'disabled'}>Pindahkan ${n} data</button></div>`
+    : `<div class="chips"><button data-k="mBuka">Pindahkan ${rows.length} data ke penyulang lain</button><button data-k="mPilih">Pilih beberapa</button></div>`;
+  $('dL').classList.toggle('memilih', memilihData);
+  $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis), on = dipilih.has(r.id); return `<button data-id="${esc(r.id)}" ${memilihData ? `role="checkbox" aria-checked="${on}"` : ''}>${memilihData ? `<span class="centang${on ? ' on' : ''}" aria-hidden="true"></span>` : ''}<span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r) + (filterHari ? '' : ' · ' + labelHari(hariRec(r))))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
 }
-$('data').onclick = () => { limit = 200; filterU = ''; pindahData = null; renderData(); $('dData').showModal(); };
+$('data').onclick = () => { limit = 200; filterU = ''; filterHari = ''; pindahData = null; memilihData = false; dipilih.clear(); renderData(); $('dData').showModal(); };
+$('dH').onclick = e => { const b = e.target.closest('button'); if (!b) return; filterHari = b.dataset.h; limit = 200; renderData(); };
 // Yang diekspor = yang sedang tampil di daftar (sesuai ULP, penyulang, dan pencarian).
 for (const [id, fmt] of [['dXlsx', 'xlsx'], ['dKmz', 'kmz']]) $(id).onclick = async e => {
-  const t = Date.now(), cari = $('q').value.trim(), u = filterU, p = filter;
+  const t = Date.now(), cari = $('q').value.trim() || filterHari, u = filterU, p = filter;
   if (await ekspor(fmt, recsFor(u, p).filter(cocok()), labelFile(u, p), e.currentTarget) && fmt === 'xlsx' && !cari) exported(t, u, p);
 };
 $('q').oninput = () => { limit = 200; renderData(); };
@@ -656,13 +686,16 @@ $('dP').onclick = async e => {
   const {k, v} = b.dataset;
   if (k === 'mBuka') pindahData = {u: filterU, p: ''};
   else if (k === 'mBatal') pindahData = null;
+  else if (k === 'mPilih') { memilihData = true; dipilih.clear(); }
+  else if (k === 'mSelesai') { memilihData = false; dipilih.clear(); }
+  else if (k === 'mSemua') { const rows = recs.filter(cocok()); if (rows.every(r => dipilih.has(r.id))) dipilih.clear(); else rows.forEach(r => dipilih.add(r.id)); }
   else if (k === 'mU') pindahData = {u: v, p: ''};
   else if (k === 'mP') pindahData.p = v;
   else if (k === 'mOk') {
-    const {u, p} = pindahData, rows = recs.filter(cocok()).filter(r => ulpRec(r) !== u || r.penyulang !== p);
+    const {u, p} = pindahData, rows = sasaranPindah(recs.filter(cocok())).filter(r => ulpRec(r) !== u || r.penyulang !== p);
     if (!rows.length) { pindahData = null; renderData(); return toast('Data sudah ada di penyulang itu.'); }
     if (!confirm(`Pindahkan ${rows.length} data ke ULP ${u} · ${p}? Nomor tiang menyesuaikan penyulang baru.`)) return;
-    await pindahkan(rows, u, p); pindahData = null; filterU = u; filter = p;
+    await pindahkan(rows, u, p); pindahData = null; memilihData = false; dipilih.clear(); filterU = u; filter = p;
   }
   renderData();
 };
@@ -676,6 +709,7 @@ async function pindahkan(rows, u, p) {
 $('dL').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('more' in b.dataset) { limit += 200; return renderData(); }
+  if (memilihData) { const id = b.dataset.id; dipilih.has(id) ? dipilih.delete(id) : dipilih.add(id); return renderData(); }
   openForm(recs.find(r => r.id === b.dataset.id), true);
 };
 
@@ -927,16 +961,19 @@ async function importFile(file, lapor = () => {}) {
       r.nama = `${p}.${String(nomor[p]++).padStart(2, '0')}`;
     }
     ada.add(kunci(r)); adaTitik.add(kunciTitik(r)); r.buat = Date.now() + add.length / 1000; r.ubah = Date.now();
-    add.push([r, (d.foto || []).slice(0, MAX_FOTO)]); nf += r.fotoN = Math.min(MAX_FOTO, d.foto?.length || 0);
+    add.push([r, (d.foto || []).slice(0, MAX_FOTO), d.t]); nf += r.fotoN = Math.min(MAX_FOTO, d.foto?.length || 0);
   }
   let i = 0;
-  for (const [r, foto] of add) {
+  for (const [r, foto, waktu] of add) {
     for (const f of foto) {
       lapor(`Memuat foto ${++i} dari ${nf}…`);
       try {
         const data = typeof f === 'string' ? await z.bytes(f) : f;
+        // waktu dan lokasi pengambilan: dari data kamera di foto, atau waktu titik di file; bila tidak ada, tidak dicap
+        const u8 = data instanceof Blob ? new Uint8Array(await data.slice(0, 256 * 1024).arrayBuffer()) : data, e = exifJpg(u8) || {};
+        const info = {t: e.t || (waktu > 1e12 ? waktu : waktu > 1e9 ? waktu * 1000 : undefined), waktuImpor: Date.now(), ...(Number.isFinite(e.lat) && (e.lat || e.lon) && {lat: +e.lat.toFixed(7), lon: +e.lon.toFixed(7)})};
         const {blob} = await kecilkan(new Blob([data]), SISI_SIMPAN, MUTU_SIMPAN), fid = crypto.randomUUID();
-        await dbDo(s => s.put({id: fid, blob, t: Date.now()}), 'foto'); r.foto.push(fid);
+        await dbDo(s => s.put({id: fid, blob, ...info}), 'foto'); r.foto.push(fid);
       } catch { /* foto rusak dilewati */ }
     }
     delete r.fotoN;

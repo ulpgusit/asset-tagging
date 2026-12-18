@@ -158,7 +158,11 @@ label{display:block;margin:14px 0 6px;font-weight:600}
 #dFoto{max-width:none;width:100%;height:100dvh;max-height:none;margin:0;border-radius:0;background:#000}
 #dFoto .db{flex:1;min-height:0;padding:0;display:grid}
 #fotoBesar{width:100%;height:100%;object-fit:contain}
-#dFoto .df{border:0}#dFoto .df button{flex:1}
+#dFoto .db{grid-template-rows:minmax(0,1fr);overflow:hidden}#fotoBesar{min-height:0}
+#dFoto .df{border:0;flex-wrap:wrap}#dFoto .df button{flex:1 1 25%;min-height:44px}
+#dFoto #fotoSimpan{flex-basis:100%;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
+#dFoto #fotoBagi{display:flex;align-items:center;justify-content:center;gap:8px}
+#fotoInfo{margin:0;padding:6px 12px;color:#ffd21f;font-size:13px;text-align:center}#fotoInfo:empty{display:none}
 .ajak{display:flex;gap:12px;align-items:center;background:var(--fill);border-radius:12px;padding:12px;margin-top:12px}
 .ajak div{flex:1}.ajak img{border-radius:11px}
 .on small{color:#c9d0db}
@@ -167,6 +171,13 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 .list .pin{flex:none;width:46px;height:30px;border:0;box-shadow:none}
 .list span:last-child{flex:1}
 .list b{display:block;overflow-wrap:anywhere}
+.chips.hari{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.chips.hari button{flex:none}
+.chips.hari:empty{display:none}
+.centang{flex:none;width:26px;height:26px;border:2px solid var(--soft);border-radius:6px;display:grid;place-items:center}
+.centang.on{background:var(--ink);border-color:var(--ink)}
+.centang.on::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
+.list.memilih button[aria-checked="true"]{background:#fff7d1}
+.pilihInfo{margin:8px 0 0}
 #toast{position:fixed;top:calc(80px + env(safe-area-inset-top));left:12px;right:12px;bottom:auto;margin:0 auto;max-width:560px;width:auto;border:0;background:var(--ink);color:#fff;border-radius:12px;padding:8px 8px 8px 16px;align-items:center;gap:8px}
 #toast:popover-open{display:flex}
 #toast span{flex:1;padding:8px 0}
@@ -210,9 +221,9 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 <input id="inCepat" type="file" accept="image/*" capture="environment" hidden>
 
 <dialog id="dForm" aria-labelledby="fT"><div class="dh"><h2 id="fT"></h2><button data-close>Tutup</button></div><div class="kamAtas"><button id="kamForm" aria-label="Besarkan atau kecilkan kamera"><video id="videoForm" playsinline muted></video><span class="kamMati">Ketuk: kamera</span></button><button id="kamBalikF" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan"></button></div><div class="db" id="fB"></div><div class="df"><button id="fDel" class="bad">Hapus</button><button id="fSave" class="dark">Simpan<small class="tanpa" id="fTanpa">(tanpa foto)</small></button><button id="fFoto" class="go"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 4 7.500 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>Foto</button></div><input id="inForm" type="file" accept="image/*" capture="environment" hidden></dialog>
-<dialog id="dFoto" aria-label="Foto aset"><div class="db"><img id="fotoBesar" alt="Foto aset"></div><div class="df"><button id="fotoHapus" class="bad">Hapus foto</button><button data-close>Tutup</button></div></dialog>
+<dialog id="dFoto" aria-label="Foto aset"><div class="db"><img id="fotoBesar" alt="Foto aset"></div><p id="fotoInfo" role="status"></p><div class="df"><button id="fotoSimpan" class="go" data-ikon="unduh">Simpan ke galeri</button><button id="fotoBagi" data-ikon="bagi">Bagikan</button><button id="fotoHapus" class="bad">Hapus</button><button data-close>Tutup</button></div></dialog>
 <dialog id="dCtx" aria-labelledby="cT"><div class="dh"><h2 id="cT">Lokasi kerja</h2><button id="cSelesai">Selesai</button></div><div class="db" id="cB"></div></dialog>
-<dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><p id="dS"></p><div id="dP"></div><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
+<dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><div class="chips hari" id="dH"></div><p id="dS"></p><div id="dP"></div><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
 <dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" multiple hidden></dialog>
 <dialog id="dBagi" aria-labelledby="gT"><div class="dh"><h2 id="gT">Export selesai</h2></div><div class="db" id="gB"></div><div class="df"><button data-close>Tutup</button><button id="gKirim" class="go"></button></div></dialog>
 <div id="toast" popover="manual" role="status"></div>

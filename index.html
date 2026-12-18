@@ -96,9 +96,16 @@ button.dark{background:var(--ink);border-color:var(--ink);color:#fff}
 #video,#videoForm{display:block;width:100%;height:100%;object-fit:cover}
 .kamMati{display:none;position:absolute;inset:0;place-content:center;color:#fff;font-size:14px;padding:8px}
 .mati .kamMati{display:grid}
-#kamForm{position:relative;flex:none;align-self:center;width:96px;height:128px;margin-top:8px;padding:0;border:0;border-radius:10px;background:#14181f;overflow:hidden}
+#kamForm{position:relative;flex:none;align-self:center;width:96px;height:128px;padding:0;border:0;border-radius:10px;background:#14181f;overflow:hidden}
 @media(max-height:700px){#kamForm:not(.besar){width:78px;height:104px}}
 #kamForm .kamMati{font-size:13px;padding:4px}
+.cermin{transform:scaleX(-1)}
+.balik{display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:10px;background:#14181fd9;color:#fff}
+#kamBalik{position:absolute;left:6px;top:6px;z-index:2}
+.besar #kamBalik{left:10px;top:10px}
+.kamAtas{display:flex;justify-content:center;align-items:flex-end;gap:8px;margin-top:8px}
+.kamAtas::before{content:"";width:44px}
+.jenisFile{margin:6px 0;padding-left:20px}.jenisFile li{margin:4px 0}
 #kamForm.besar{position:absolute;left:0;right:0;top:0;bottom:calc(85px + env(safe-area-inset-bottom));width:auto;height:auto;border-radius:0;z-index:3}
 #kamForm.besar video{object-fit:contain}
 #dForm .df{align-items:center}
@@ -176,7 +183,7 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
   <div id="menu"><button id="data" data-ikon="data">Data aset</button><button id="exp" data-ikon="ekspor">Export</button></div>
   <div id="tools"><button id="loc" data-ikon="lokasi">Posisi saya</button><button id="base" data-ikon="satelit">Satelit</button><button id="pick" data-ikon="tandai">Tandai di peta</button></div>
   <svg id="cross" viewBox="0 0 44 44" hidden><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#fff" stroke-width="6"/><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#c62828" stroke-width="3"/><circle cx="22" cy="22" r="2.5" fill="#c62828"/></svg>
-  <div id="kiri"><button id="kamBox" hidden><video id="video" playsinline muted></video><span class="kamMati">Ketuk untuk menyalakan kamera</span><span id="kamUkur"></span></button><div id="area" role="status" hidden><span id="areaTeks"></span></div></div>
+  <div id="kiri"><button id="kamBox" hidden><video id="video" playsinline muted></video><span class="kamMati">Ketuk untuk menyalakan kamera</span><span id="kamUkur"></span></button><button id="kamBalik" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan" hidden></button><div id="area" role="status" hidden><span id="areaTeks"></span></div></div>
   <div id="izin" role="alert" hidden></div>
   <section id="card" hidden></section>
 </main>
@@ -199,11 +206,11 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 
 <input id="inCepat" type="file" accept="image/*" capture="environment" hidden>
 
-<dialog id="dForm" aria-labelledby="fT"><div class="dh"><h2 id="fT"></h2><button data-close>Tutup</button></div><button id="kamForm" aria-label="Besarkan atau kecilkan kamera"><video id="videoForm" playsinline muted></video><span class="kamMati">Ketuk: kamera</span></button><div class="db" id="fB"></div><div class="df"><button id="fDel" class="bad">Hapus</button><button id="fSave" class="dark">Simpan<small class="tanpa" id="fTanpa">(tanpa foto)</small></button><button id="fFoto" class="go"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 4 7.500 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>Foto</button></div><input id="inForm" type="file" accept="image/*" capture="environment" hidden></dialog>
+<dialog id="dForm" aria-labelledby="fT"><div class="dh"><h2 id="fT"></h2><button data-close>Tutup</button></div><div class="kamAtas"><button id="kamForm" aria-label="Besarkan atau kecilkan kamera"><video id="videoForm" playsinline muted></video><span class="kamMati">Ketuk: kamera</span></button><button id="kamBalikF" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan"></button></div><div class="db" id="fB"></div><div class="df"><button id="fDel" class="bad">Hapus</button><button id="fSave" class="dark">Simpan<small class="tanpa" id="fTanpa">(tanpa foto)</small></button><button id="fFoto" class="go"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 4 7.500 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>Foto</button></div><input id="inForm" type="file" accept="image/*" capture="environment" hidden></dialog>
 <dialog id="dFoto" aria-label="Foto aset"><div class="db"><img id="fotoBesar" alt="Foto aset"></div><div class="df"><button id="fotoHapus" class="bad">Hapus foto</button><button data-close>Tutup</button></div></dialog>
 <dialog id="dCtx" aria-labelledby="cT"><div class="dh"><h2 id="cT">Lokasi kerja</h2><button id="cSelesai">Selesai</button></div><div class="db" id="cB"></div></dialog>
-<dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><p id="dS"></p><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
-<dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" hidden></dialog>
+<dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><p id="dS"></p><div id="dP"></div><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
+<dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" multiple hidden></dialog>
 <dialog id="dBagi" aria-labelledby="gT"><div class="dh"><h2 id="gT">Export selesai</h2></div><div class="db" id="gB"></div><div class="df"><button data-close>Tutup</button><button id="gKirim" class="go"></button></div></dialog>
 <div id="toast" popover="manual" role="status"></div>
 

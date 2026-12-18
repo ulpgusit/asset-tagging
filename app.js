@@ -45,6 +45,7 @@ const IKON = {
   peta: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>',
   tandai: '<path d="M12 21s7-6.500 7-12a7 7 0 1 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
   batal: '<path d="M6 6l12 12M18 6L6 18"/>',
+  balik: '<path d="M4 9a8 8 0 0 1 14-3l2 2M20 3v5h-5M20 15a8 8 0 0 1-14 3l-2-2M4 21v-5h5"/>',
   trafo: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
   lain: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M17.500 14v7M14 17.500h7"/>',
   data: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -221,7 +222,8 @@ function openForm(r, edit) {
   if (!cfg.penyulang && !r.penyulang) { openCtx(); return toast('Pilih penyulang dulu.'); }
   editing = !!edit;
   f = {id: '', ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: '', kon: [], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], acc: null, ...structuredClone(r)};
-  f.dua = !!f.dua || f.kon.length > 1; f.err = ''; f.detail = false;
+  f.dua = !!f.dua || f.kon.length > 1; f.err = ''; f.detail = false; f.pindah = false;
+  if (edit) f.ulp = ulpRec(r);
   f.ringkas = !edit && !!r.jenis; // jenis sudah dipilih lewat tombol: langsung ke pertanyaannya
   if (!edit && f.jenis === 'jtm_tiang') f.nama = nextName(f.penyulang, ulpRec(f));
   $('fDel').hidden = !edit; renderForm(); $('dForm').showModal(); $('fB').scrollTop = 0; saranNama(); muatContoh();
@@ -247,6 +249,13 @@ function recent(key) {
   return v.length ? `<div class="chips">${v.map(x => `<button data-k="${key}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
 }
 const text = (key, label, attr = '') => `<label for="i_${key}">${label}</label><input id="i_${key}" data-i="${key}" value="${esc(f[key])}" autocomplete="off" ${attr}>${['nama','merk','vendor','ket'].includes(key) && f.jenis !== 'jtm_tiang' || ['merk','vendor','ket'].includes(key) ? recent(key) : ''}`;
+// Judul isian mengikuti nama yang diketik
+function judulForm() {
+  const j = f.jenis && jenisOf(f.jenis), nama = f.nama.trim() || (isGardu(f.jenis) && f.kode.trim());
+  return editing ? 'Ubah ' + (nama || j.nama) : !j ? 'Pilih jenis aset' : nama || j.nama + ' baru';
+}
+// Pilihan ULP lalu penyulang, untuk memindahkan aset
+const pilihTujuan = (u, p, awal) => `<p><small>Pilih ULP</small></p>${grid(awal + 'U', ulpList(), u, 3)}<p><small>Lalu penyulang di ULP ${esc(u)}</small></p>${penyulangUlp(u).length ? grid(awal + 'P', penyulangUlp(u), p, 3) : '<p>Belum ada penyulang di ULP ini. Tambahkan dulu lewat Lokasi kerja.</p>'}`;
 const withCur = (list, cur) => cur && !list.map(String).includes(String(cur)) ? [...list, cur] : list;
 // Section 1-9, bisa ditambah tanpa batas lewat tombol +
 const daftarSection = cur => Array.from({length: Math.max(SECTION.length, cfg.sectionMax || 0, +cur || 0)}, (_, i) => i + 1);
@@ -255,12 +264,13 @@ function tambahSection(cur) { cfg.sectionMax = Math.max(daftarSection(cfg.sectio
 
 function renderForm() {
   const tiang = f.jenis === 'jtm_tiang', gardu = isGardu(f.jenis), j = f.jenis && jenisOf(f.jenis);
-  $('fT').textContent = editing ? 'Ubah ' + (f.nama || j.nama) : tiang ? f.nama : j ? j.nama + ' baru' : 'Pilih jenis aset';
+  $('fT').textContent = judulForm();
   const kon = `<h3>Konstruksi tiang${gardu ? ' penyangga' : ''} <small>${konKurang(f) ? 'pilih tiang kedua' : esc(f.kon.join(', '))}</small></h3><div class="kongrid">${konHTML(f, k => `data-k="kon" data-v="${esc(k)}"`)}</div>`;
   const lewat = f.acc > 15 ? `<br><span class="warn">Akurasi rendah, coba perbarui GPS</span>` : '';
   $('fB').innerHTML = `
   <div class="pos"><div>${f.lat.toFixed(7)}, ${f.lon.toFixed(7)}<br><small>${f.menumpang ? 'Titik sama dengan ' + esc(f.menumpang) : f.acc != null ? 'Akurasi GPS ±' + Math.round(f.acc) + ' m' : 'Titik dari peta atau file'}</small>${lewat}</div><button data-k="gps">${f.menumpang ? 'Pakai GPS' : 'Perbarui GPS'}</button></div>
   ${f.ringkas ? '<div class="chips"><button data-k="ganti">Ganti jenis aset</button></div>' : `<h3>Jenis aset</h3><div class="g jenis">${JENIS.map(x => `<button data-k="jenis" data-v="${x.id}" class="${x.id === f.jenis ? 'on' : ''}" aria-pressed="${x.id === f.jenis}">${x.nama}</button>`).join('')}</div>`}
+  ${editing ? `<h3>Penyulang <small>ULP ${esc(f.ulp)} · ${esc(f.penyulang || 'belum dipilih')}</small></h3>${f.pindah ? pilihTujuan(f.ulp, f.penyulang, 'f') : '<div class="chips"><button data-k="pindah">Pindah penyulang</button></div>'}` : ''}
   ${!j ? '' : `
   ${gardu ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
@@ -287,6 +297,7 @@ $('fB').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const {k, v} = b.dataset;
   if (k === 'ganti') { f.ringkas = false; return renderForm(); }
+  if (k === 'pindah') { f.pindah = true; return renderForm(); }
   f.dirty = true;
   if (k === 'jenis') {
     if (f.namaAuto || f.nama === nextName(f.penyulang, ulpRec(f))) { f.nama = ''; f.namaAuto = false; }
@@ -298,6 +309,11 @@ $('fB').addEventListener('click', e => {
     if (!gpsFresh()) return toast(gpsErr || 'Sinyal GPS belum didapat.');
     Object.assign(f, {lat: +pos.lat.toFixed(7), lon: +pos.lon.toFixed(7), acc: pos.acc, menumpang: ''});
   }
+  else if (k === 'fU') { f.ulp = v; if (!penyulangUlp(v).includes(f.penyulang)) f.penyulang = ''; }
+  else if (k === 'fP') { // nomor tiang menyesuaikan penyulang baru
+    if (f.jenis === 'jtm_tiang' && v !== f.penyulang && (!f.nama || f.nama.startsWith((f.penyulangAsal ||= f.penyulang) + '.') || /^[A-Z]+\.\d+\.\d+$/.test(f.nama))) f.nama = nextName(v, f.ulp);
+    f.penyulang = v;
+  }
   else if (k === 'tambahS') f.section = tambahSection(f.section);
   else if (['section', 'layer'].includes(k)) f[k] = +v;
   else if (['kap', 'jur'].includes(k)) f[k] = String(f[k]) === v ? '' : +v; // ketuk lagi untuk mengosongkan
@@ -308,13 +324,14 @@ $('fB').addEventListener('click', e => {
 $('fB').addEventListener('input', e => {
   const k = e.target.dataset.i; if (!k) return;
   if (k === 'kode') { const x = formatKode(e.target.value); if (x !== e.target.value) e.target.value = x; }
-  f[k] = e.target.value; f.dirty = true; if (k === 'nama') f.namaAuto = false; simpanDraf();
+  f[k] = e.target.value; f.dirty = true; if (k === 'nama') f.namaAuto = false; $('fT').textContent = judulForm(); simpanDraf();
 });
 $('fB').addEventListener('change', e => { if (e.target.dataset.i === 'kode') e.target.value = f.kode = formatKode(f.kode, true); });
 
 const gagalIsi = m => { f.err = m; renderForm(); $('fB').scrollTop = 1e6; return false; };
 function isianBenar() {
   const gardu = isGardu(f.jenis), fail = gagalIsi;
+  if (!f.penyulang) return fail('Pilih penyulang tujuan dulu.');
   if (gardu) f.kode = formatKode(f.kode, true);
   f.nama = f.nama.trim();
   f.kon = f.kon.filter(Boolean);
@@ -327,7 +344,7 @@ function isianBenar() {
 }
 async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   foto?.catch(() => {});
-  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, ...r} = f;
+  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, pindah: __, penyulangAsal: ___, ...r} = f;
   // Sisa isian dari jenis lain tidak ikut tersimpan.
   if (!isGardu(r.jenis) && !editing) r.kode = r.kap = '';
   if (!BERJURUSAN.includes(r.jenis) && !editing) r.jur = '';
@@ -478,6 +495,7 @@ const kameraPerlu = () => !kamTolak && !!cfg.penyulang && !document.hidden && !m
 function pasangAliran(s) { aliran = s; for (const v of [$('video'), $('videoForm')]) { if (v.srcObject !== s) v.srcObject = s; if (s) v.play().catch(() => {}); } }
 async function aturKamera(paksa) { // paksa: dipicu tombol, boleh memunculkan permintaan izin
   $('kamBox').hidden = kamTolak || memilih || !cfg.penyulang; $('kamForm').hidden = kamTolak; ukuranKamera();
+  $('kamBalik').hidden = $('kamBox').hidden; $('kamBalikF').hidden = kamTolak;
   const mati = () => ['kamBox', 'kamForm'].forEach(i => $(i).classList.toggle('mati', !aliran));
   if (!kameraPerlu()) { aliran?.getTracks().forEach(t => t.stop()); pasangAliran(null); }
   else if (!aliran?.active && !membuka) {
@@ -485,11 +503,11 @@ async function aturKamera(paksa) { // paksa: dipicu tombol, boleh memunculkan pe
     try {
       if (!paksa && !(await bolehOtomatis('camera', 'kamera'))) { membuka = false; return mati(); }
       if (!paksa) catatIzin('kamera', 'diminta');
-      const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1440}}});
+      const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: cfg.kamDepan ? 'user' : 'environment'}, width: {ideal: 1920}, height: {ideal: 1440}}});
       if (cfg.izin.kamera !== 'ok') { cfg.izin.kamera = 'ok'; saveCfg(); }
       if (kameraPerlu()) pasangAliran(s);
       else s.getTracks().forEach(t => t.stop());
-    } catch (e) { if (['NotAllowedError', 'NotFoundError', 'OverconstrainedError'].includes(e?.name)) { kamTolak = true; $('kamBox').hidden = $('kamForm').hidden = true; ukuranKamera(); } }
+    } catch (e) { if (['NotAllowedError', 'NotFoundError', 'OverconstrainedError'].includes(e?.name)) { kamTolak = true; $('kamBox').hidden = $('kamForm').hidden = $('kamBalik').hidden = $('kamBalikF').hidden = true; ukuranKamera(); } }
     membuka = false;
   }
   mati();
@@ -500,6 +518,18 @@ setInterval(() => aturKamera(), 5000);
 new MutationObserver(() => { $('kamForm').classList.remove('besar'); if (aliran) pasangAliran(aliran); aturKamera(); }).observe($('dForm'), {attributeFilter: ['open']});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sentuh = Date.now(); gpsOtomatis(); mintaIzin(); cekHari(); } aturKamera(); });
 $('kamBox').onclick = () => { if (!aliran) { sentuh = Date.now(); return aturKamera(true); } cfg.kamBesar = !cfg.kamBesar; saveCfg(); ukuranKamera(); };
+// Kamera depan atau belakang. Gambar kamera depan dicerminkan di layar, fotonya tetap tidak terbalik.
+function tandaKamera() {
+  for (const v of [$('video'), $('videoForm')]) v.classList.toggle('cermin', !!cfg.kamDepan);
+  for (const b of [$('kamBalik'), $('kamBalikF')]) b.setAttribute('aria-label', cfg.kamDepan ? 'Ganti ke kamera belakang' : 'Ganti ke kamera depan');
+  for (const i of [$('inCepat'), $('inForm')]) i.setAttribute('capture', cfg.kamDepan ? 'user' : 'environment');
+}
+$('kamBalik').onclick = $('kamBalikF').onclick = () => {
+  cfg.kamDepan = !cfg.kamDepan; saveCfg(); tandaKamera();
+  aliran?.getTracks().forEach(t => t.stop()); pasangAliran(null); sentuh = Date.now(); aturKamera(true);
+  toast(cfg.kamDepan ? 'Kamera depan' : 'Kamera belakang');
+};
+tandaKamera();
 let ukurKini = null;
 function ukuranKamera() {
   $('kiri').classList.toggle('besar', !!cfg.kamBesar && !$('kamBox').hidden);
@@ -605,9 +635,11 @@ function renderData() {
   $('dXlsx').disabled = $('dKmz').disabled = !rows.length;
   const count = JENIS.map(j => [j.nama, rows.filter(r => r.jenis === j.id).length]).filter(x => x[1]);
   $('dS').textContent = rows.length ? count.map(([n, c]) => `${c} ${n}`).join(', ') : recs.length ? 'Tidak ada data yang cocok.' : 'Belum ada data. Tekan Foto atau Simpan untuk mencatat aset pertama.';
+  $('dP').innerHTML = !rows.length ? '' : pindahData ? `<h3>Pindahkan ${rows.length} data ke</h3>${pilihTujuan(pindahData.u, pindahData.p, 'm')}<div class="row" style="margin-top:12px"><button data-k="mBatal">Batal</button><button class="go" data-k="mOk" ${pindahData.p ? '' : 'disabled'}>Pindahkan</button></div>`
+    : `<div class="chips"><button data-k="mBuka">Pindahkan ${rows.length} data ke penyulang lain</button></div>`;
   $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis); return `<button data-id="${esc(r.id)}"><span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
 }
-$('data').onclick = () => { limit = 200; filterU = ''; renderData(); $('dData').showModal(); };
+$('data').onclick = () => { limit = 200; filterU = ''; pindahData = null; renderData(); $('dData').showModal(); };
 // Yang diekspor = yang sedang tampil di daftar (sesuai ULP, penyulang, dan pencarian).
 for (const [id, fmt] of [['dXlsx', 'xlsx'], ['dKmz', 'kmz']]) $(id).onclick = async e => {
   const t = Date.now(), cari = $('q').value.trim(), u = filterU, p = filter;
@@ -615,6 +647,30 @@ for (const [id, fmt] of [['dXlsx', 'xlsx'], ['dKmz', 'kmz']]) $(id).onclick = as
 };
 $('q').oninput = () => { limit = 200; renderData(); };
 $('dF').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('u' in b.dataset) { filterU = b.dataset.u; filter = ''; } else filter = b.dataset.p; limit = 200; renderData(); };
+// Pindah penyulang sekaligus: semua data yang sedang tampil di daftar
+let pindahData = null;
+$('dP').onclick = async e => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  const {k, v} = b.dataset;
+  if (k === 'mBuka') pindahData = {u: filterU, p: ''};
+  else if (k === 'mBatal') pindahData = null;
+  else if (k === 'mU') pindahData = {u: v, p: ''};
+  else if (k === 'mP') pindahData.p = v;
+  else if (k === 'mOk') {
+    const {u, p} = pindahData, rows = recs.filter(cocok()).filter(r => ulpRec(r) !== u || r.penyulang !== p);
+    if (!rows.length) { pindahData = null; renderData(); return toast('Data sudah ada di penyulang itu.'); }
+    if (!confirm(`Pindahkan ${rows.length} data ke ULP ${u} · ${p}? Nomor tiang menyesuaikan penyulang baru.`)) return;
+    await pindahkan(rows, u, p); pindahData = null; filterU = u; filter = p;
+  }
+  renderData();
+};
+async function pindahkan(rows, u, p) {
+  let n = parseInt(nextName(p, u).slice(p.length + 1));
+  rows.filter(r => r.jenis === 'jtm_tiang' && r.nama.startsWith(r.penyulang + '.')).sort((a, b) => natural(a.nama, b.nama)).forEach(r => { r.nama = `${p}.${String(n++).padStart(2, '0')}`; });
+  const now = Date.now(); rows.forEach(r => { r.ulp = u; r.penyulang = p; r.ubah = now; });
+  await dbDo(s => { rows.forEach(r => s.put(r)); });
+  refresh(); toast(`${rows.length} data dipindah ke ${u} · ${p}.`);
+}
 $('dL').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('more' in b.dataset) { limit += 200; return renderData(); }
@@ -684,7 +740,9 @@ function renderExp() {
   <p><b>Buka file Excel dengan aplikasi Microsoft Excel.</b> Google Spreadsheet tidak menampilkan fotonya.</p>
   <p>${b ? `<span class="warn">${b} data belum diekspor ke Excel.</span> ` : ''}Data hanya tersimpan di HP ini. Export ke Excel setiap selesai kerja sebagai cadangan, karena hanya Excel yang bisa dimuat kembali.</p>
   ${nf ? `<h3>Letak foto di Excel</h3><div class="g" style="--c:2"><button data-sel="0" class="${cfg.fotoSel ? '' : 'on'}">Di atas sel<br><small>disarankan</small></button><button data-sel="1" class="${cfg.fotoSel ? 'on' : ''}">Di dalam sel<br><small>khusus Microsoft Excel</small></button></div><div class="chips"><button data-a="zip">Unduh semua foto asli (zip)</button></div>` : ''}
-  <h3>Muat data dari file</h3><p><b>Excel</b> template aset: penyulang mengikuti isi file. <b>KMZ</b> (Google Earth, GPS) dan <b>SWMZ</b> (SW Maps): titik masuk ke ${cfg.penyulang ? `<b>${esc(cfg.ulp)} · ${esc(cfg.penyulang)}</b>` : 'penyulang yang dipilih di Lokasi kerja'}. Foto di dalam file ikut dimuat. Titik yang sudah ada dilewati.</p><button data-a="muat">Pilih file (xlsx, kmz, swmz)</button>`;
+  <h3>Muat data dari file</h3><p>File yang bisa dimuat, boleh beberapa sekaligus:</p>
+  <ul class="jenisFile"><li><b>.xlsx</b> Excel template aset, dengan foto. Penyulang mengikuti isi file.</li><li><b>.kmz</b> / <b>.kml</b> Google Earth atau GPS, dengan foto bila ada.</li><li><b>.swmz</b> proyek SW Maps, dengan foto.</li><li><b>.gpx</b> titik GPS, tanpa foto.</li><li><b>.jpg</b> foto dari galeri yang menyimpan lokasi GPS. Foto berurutan yang berdekatan (6 m atau kurang) dijadikan satu aset.</li></ul>
+  <p>Selain Excel, titik masuk ke ${cfg.penyulang ? `<b>${esc(cfg.ulp)} · ${esc(cfg.penyulang)}</b>` : 'penyulang yang dipilih di Lokasi kerja'}. Bila salah, pindahkan lewat Data aset. Titik yang sudah ada dilewati.</p><button data-a="muat">Pilih file</button>`;
 }
 const exported = (t, u, p) => { (p ? [p] : penyulangUlp(u)).forEach(x => cfg.ekspor[u + '|' + x] = t); saveCfg(); renderExp(); };
 $('exp').onclick = () => { pilihU = ''; renderExp(); $('dExp').showModal(); };
@@ -777,17 +835,82 @@ async function dariKml(doc, z) {
   }
   return out;
 }
+// GPX: titik (wpt). GPX dari aplikasi ini membawa isian template di deskripsinya.
+function dariGpx(doc) {
+  return [...doc.getElementsByTagNameNS('*', 'wpt')].map(w => {
+    const t = n => [...w.children].find(c => c.localName === n)?.textContent.trim() || '', lat = w.getAttribute('lat'), lon = w.getAttribute('lon');
+    const isi = Object.fromEntries(t('desc').split('; ').map(x => x.split(': ')).filter(x => x.length === 2));
+    return isi['Jenis Aset'] && isi.Penyulang ? {baris: {...isi, Nama: t('name'), Latitude: lat, Longitude: lon}, foto: []}
+      : {o: {lat, lon, nama: t('name'), teks: t('desc') || t('cmt'), petunjuk: t('type')}, foto: []};
+  });
+}
+// Lokasi GPS dan waktu pengambilan dari data EXIF foto JPG. Hasil: {lat, lon, t} atau null.
+function exifJpg(u8) {
+  try {
+    const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    let t = -1;
+    for (let p = 2; p + 10 < u8.length;) {
+      if (u8[p] !== 0xFF) return null;
+      const m = u8[p + 1];
+      if (m === 0xDA || m === 0xD9) return null;
+      if (m === 0xE1 && v.getUint32(p + 4) === 0x45786966) { t = p + 10; break; } // "Exif"
+      p += 2 + v.getUint16(p + 2);
+    }
+    if (t < 0) return null;
+    const le = v.getUint16(t) === 0x4949, u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+    const ifd = o => { const n = u16(o), m = {}; for (let i = 0; i < n; i++) { const e = o + 2 + i * 12; m[u16(e)] = {type: u16(e + 2), n: u32(e + 4), at: e + 8}; } return m; };
+    const nilai = x => {
+      if (!x) return null;
+      const off = (x.type === 5 ? 8 : x.type === 3 ? 2 : x.type === 4 ? 4 : 1) * x.n > 4 ? u32(x.at) : x.at;
+      if (x.type === 2) return new TextDecoder().decode(u8.subarray(t + off, t + off + x.n)).replace(/\0[\s\S]*$/, '');
+      if (x.type === 5) return Array.from({length: x.n}, (_, i) => u32(off + i * 8) / u32(off + i * 8 + 4));
+      return x.type === 4 ? u32(x.at) : null;
+    };
+    const d0 = ifd(u32(4)), out = {};
+    if (d0[0x8825]) {
+      const g = ifd(nilai(d0[0x8825])), deg = a => a && a[0] + (a[1] || 0) / 60 + (a[2] || 0) / 3600;
+      out.lat = deg(nilai(g[2])) * (/S/i.test(nilai(g[1])) ? -1 : 1);
+      out.lon = deg(nilai(g[4])) * (/W/i.test(nilai(g[3])) ? -1 : 1);
+    }
+    const ex = d0[0x8769] && ifd(nilai(d0[0x8769])), w = (ex && nilai(ex[0x9003])) || nilai(d0[0x0132]);
+    const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(w || '');
+    if (m) out.t = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+    return out;
+  } catch { return null; }
+}
+// Foto dari galeri: tiap foto ber-GPS jadi titik. Foto berurutan yang berjarak 6 m atau kurang dijadikan satu aset.
+async function dariJpg(files, lapor) {
+  const isi = [];
+  for (const [i, file] of files.entries()) {
+    lapor(`Membaca lokasi foto ${i + 1} dari ${files.length}…`);
+    const e = exifJpg(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer())) || {};
+    isi.push({file, lat: e.lat, lon: e.lon, t: e.t || file.lastModified, ada: Number.isFinite(e.lat) && Number.isFinite(e.lon) && (e.lat || e.lon)});
+  }
+  const jarak = (a, b) => { const k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos((a.lat + b.lat) / 2 * k), y = (b.lat - a.lat) * k; return Math.hypot(x, y) * 6371000; };
+  const out = [];
+  let grup = null, akhir = null;
+  for (const f of isi.filter(x => x.ada).sort((a, b) => a.t - b.t)) {
+    if (grup && grup.foto.length < MAX_FOTO && jarak(grup.o, f) <= 6 && f.t - akhir.t <= 15 * 60000) grup.foto.push(f.file);
+    else out.push(grup = {o: {lat: f.lat, lon: f.lon, nama: '', teks: ''}, foto: [f.file]});
+    akhir = f;
+  }
+  return {daftar: out, tanpaGps: isi.filter(x => !x.ada).length};
+}
+const fileJpg = f => /\.jpe?g$/i.test(f.name) || f.type === 'image/jpeg';
 async function importFile(file, lapor = () => {}) {
-  const ext = file.name.split('.').pop().toLowerCase();
-  let daftar, z = null;
-  if (ext === 'xlsx') daftar = (await readXlsx(file)).filter(o => Object.entries(o).some(([k, v]) => k !== '__foto' && v)).map(o => ({baris: o, foto: o.__foto}));
+  const ext = Array.isArray(file) ? 'jpg' : file.name.split('.').pop().toLowerCase();
+  let daftar, z = null, tanpaGps = 0;
+  if (ext === 'jpg') ({daftar, tanpaGps} = await dariJpg(file, lapor));
+  else if (ext === 'xlsx') daftar = (await readXlsx(file)).filter(o => Object.entries(o).some(([k, v]) => k !== '__foto' && v)).map(o => ({baris: o, foto: o.__foto}));
   else if (ext === 'kml') daftar = await dariKml(new DOMParser().parseFromString(await file.text(), 'application/xml'));
+  else if (ext === 'gpx') daftar = dariGpx(new DOMParser().parseFromString(await file.text(), 'application/xml'));
   else if (['kmz', 'swmz', 'zip'].includes(ext)) {
     z = await bukaZip(file);
     const kml = z.names.find(n => /\.kml$/i.test(n));
     daftar = z.names.some(n => /\.swm2?$/i.test(n)) ? await dariSwmz(z) : kml ? await dariKml(await z.xml(kml), z) : null;
     if (!daftar) throw Error('Isi file tidak dikenali.');
-  } else throw Error('Pilih file .xlsx, .kmz, atau .swmz.');
+  } else throw Error('Jenis file ini tidak didukung. Pilih .xlsx, .kmz, .kml, .swmz, .gpx, atau foto .jpg.');
   if (daftar.some(d => d.o) && !cfg.penyulang) throw Error('Pilih ULP dan penyulang dulu di Lokasi kerja, lalu muat lagi.');
   const kunci = r => [r.penyulang, jenisOf(r.jenis).excel, r.nama, r.lat, r.lon].join('|');
   const kunciTitik = r => [ulpRec(r), r.penyulang, r.jenis, r.lat.toFixed(6), r.lon.toFixed(6)].join('|');
@@ -807,7 +930,7 @@ async function importFile(file, lapor = () => {}) {
   let i = 0;
   for (const [r, foto] of add) {
     for (const f of foto) {
-      lapor(++i, nf);
+      lapor(`Memuat foto ${++i} dari ${nf}…`);
       try {
         const data = typeof f === 'string' ? await z.bytes(f) : f;
         const {blob} = await kecilkan(new Blob([data]), SISI_SIMPAN, MUTU_SIMPAN), fid = crypto.randomUUID();
@@ -820,15 +943,24 @@ async function importFile(file, lapor = () => {}) {
   if (baru.length) await dbDo(s => { baru.forEach(r => s.put(r)); });
   recs.push(...baru); refresh();
   if (map && baru.length) map.fitBounds(baru.map(r => [r.lat, r.lon]), {padding: [30, 30], maxZoom: 18});
-  return {add: baru.length, skip, bad, foto: baru.reduce((s, r) => s + r.foto.length, 0)};
+  return {add: baru.length, skip, bad, tanpaGps, foto: baru.reduce((s, r) => s + r.foto.length, 0)};
 }
 $('file').onchange = async e => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  toast('Membaca file…');
-  try {
-    const r = await importFile(file, (i, n) => toast(`Memuat foto ${i} dari ${n}…`));
-    toast(`${r.add} data dimuat` + (r.foto ? ` dengan ${r.foto} foto` : '') + (r.skip ? `, ${r.skip} sudah ada` : '') + (r.bad ? `, ${r.bad} tanpa koordinat dilewati` : '') + '.');
-  } catch (x) { toast('File tidak bisa dibaca. ' + (x?.message || '')); }
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  // Semua foto JPG dimuat bersama supaya foto berdekatan bisa digabung; file lain satu per satu.
+  const jpg = files.filter(fileJpg), tugas = [...files.filter(f => !fileJpg(f)), ...(jpg.length ? [jpg] : [])];
+  const t = {add: 0, foto: 0, skip: 0, bad: 0, tanpaGps: 0}, gagal = [];
+  for (const [i, f] of tugas.entries()) {
+    const nama = Array.isArray(f) ? `${f.length} foto` : f.name, awal = tugas.length > 1 ? `File ${i + 1} dari ${tugas.length}: ` : '';
+    toast(awal + 'Membaca ' + nama + '…');
+    try { const r = await importFile(f, s => toast(awal + s)); for (const k in t) t[k] += r[k] || 0; }
+    catch (x) { gagal.push(`${nama}: ${x?.message || 'tidak bisa dibaca'}`); }
+  }
+  const pesan = [];
+  if (t.add || t.skip || !gagal.length) pesan.push(`${t.add} data dimuat` + (t.foto ? ` dengan ${t.foto} foto` : '') + (t.skip ? `, ${t.skip} sudah ada` : '') + (t.bad ? `, ${t.bad} tanpa koordinat dilewati` : '') + '.');
+  if (t.tanpaGps) pesan.push(`${t.tanpaGps} foto tidak menyimpan lokasi GPS, dilewati.`);
+  if (gagal.length) pesan.push('Tidak bisa dibaca: ' + gagal.join('; '));
+  toast(pesan.join(' '));
 };
 
 /* ---------- Pasang sebagai aplikasi ---------- */

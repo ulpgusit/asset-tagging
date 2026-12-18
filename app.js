@@ -55,6 +55,7 @@ const IKON = {
   turun: '<path d="M5 9l7 7 7-7"/>',
   naik: '<path d="M5 15l7-7 7 7"/>',
   kecil: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  besar: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   excel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
   rute: '<circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.500a3.500 3.500 0 0 0 0-7h-11a3.500 3.500 0 0 1 0-7H15"/>'
 };
@@ -505,7 +506,11 @@ const KAMERA_TIDUR = 180000;  // milidetik tanpa sentuhan sebelum kamera dimatik
 let aliran = null, posKlik = null, membuka = false, kamTolak = !navigator.mediaDevices?.getUserMedia, sentuh = Date.now();
 const kameraPerlu = () => !kamTolak && !!cfg.penyulang && !document.hidden && !memilih && Date.now() - sentuh < KAMERA_TIDUR;
 // Gambar kamera yang sama tampil di layar depan dan di isian aset.
-function pasangAliran(s) { aliran = s; for (const v of [$('video'), $('videoForm')]) { if (v.srcObject !== s) v.srcObject = s; if (s) v.play().catch(() => {}); } }
+function pasangAliran(s) {
+  const baru = s && s !== aliran; aliran = s;
+  for (const v of [$('video'), $('videoForm')]) { if (v.srcObject !== s) v.srcObject = s; if (s) v.play().catch(() => {}); }
+  if (baru) setTimeout(() => { aturZoom(cfg.kamBesar || $('kamForm').classList.contains('besar') ? zoom : 1); ukuranKamera(); }); // kamera baru dinyalakan: pasang lagi zoom-nya
+}
 async function aturKamera(paksa) { // paksa: dipicu tombol, boleh memunculkan permintaan izin
   $('kamBox').hidden = kamTolak || memilih || !cfg.penyulang; $('kamForm').hidden = kamTolak; ukuranKamera();
   $('kamBalik').hidden = $('kamBox').hidden; $('kamBalikF').hidden = kamTolak;
@@ -528,9 +533,64 @@ async function aturKamera(paksa) { // paksa: dipicu tombol, boleh memunculkan pe
 const bangun = () => { sentuh = Date.now(); if (!aliran) aturKamera(); };
 document.addEventListener('pointerdown', bangun);
 setInterval(() => aturKamera(), 5000);
-new MutationObserver(() => { $('kamForm').classList.remove('besar'); if (aliran) pasangAliran(aliran); aturKamera(); }).observe($('dForm'), {attributeFilter: ['open']});
+new MutationObserver(() => { $('kamForm').classList.remove('besar'); if (!cfg.kamBesar) zoomAwal(); if (aliran) pasangAliran(aliran); aturKamera(); }).observe($('dForm'), {attributeFilter: ['open']});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sentuh = Date.now(); gpsOtomatis(); mintaIzin(); cekHari(); } aturKamera(); });
-$('kamBox').onclick = () => { if (!aliran) { sentuh = Date.now(); return aturKamera(true); } cfg.kamBesar = !cfg.kamBesar; saveCfg(); ukuranKamera(); };
+$('kamBox').onclick = () => { if (Date.now() - cubitAkhir < 500) return; if (!aliran) { sentuh = Date.now(); return aturKamera(true); } cfg.kamBesar = !cfg.kamBesar; saveCfg(); ukuranKamera(); };
+
+/* ---------- Zoom kamera: cubit di gambar kamera, atau tombol + dan − ---------- */
+// Bila kamera HP mendukung zoom, zoom asli kamera yang dipakai (gambar tetap tajam); bila tidak, gambar diperbesar dan fotonya dipotong di tengah.
+const ZOOM_DIGITAL_MAKS = 4;
+let zoom = 1, zoomAsli = null, cubitAkhir = 0, zoomJalan = null;
+function batasZoom() {
+  const c = aliran?.getVideoTracks()[0]?.getCapabilities?.().zoom;
+  zoomAsli = c && c.max > c.min ? c : null;
+  return zoomAsli ? {min: Math.max(1, zoomAsli.min), max: Math.min(zoomAsli.max, 10)} : {min: 1, max: ZOOM_DIGITAL_MAKS};
+}
+function aturZoom(z) {
+  const b = batasZoom(); zoom = Math.min(b.max, Math.max(b.min, Math.round(z * 10) / 10));
+  if (zoomAsli) { // permintaan ke kamera dijalankan satu per satu supaya tidak menumpuk saat dicubit
+    const tr = aliran.getVideoTracks()[0], mau = zoom;
+    if (!zoomJalan) zoomJalan = tr.applyConstraints({advanced: [{zoom: mau}]}).catch(() => {}).finally(() => { zoomJalan = null; if (zoom !== mau) aturZoom(zoom); });
+  }
+  const skala = zoomAsli ? 1 : zoom;
+  for (const v of [$('video'), $('videoForm')]) v.style.transform = (cfg.kamDepan ? 'scaleX(-1) ' : '') + (skala !== 1 ? `scale(${skala})` : '');
+  $('zoomNilai').textContent = (zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)) + '×';
+  $('zoomMin').disabled = zoom <= b.min; $('zoomPlus').disabled = zoom >= b.max;
+}
+const zoomAwal = () => { if (zoom !== 1) aturZoom(1); };
+$('zoomPlus').onclick = () => aturZoom(zoom < 2 ? zoom + .5 : zoom + 1);
+$('zoomMin').onclick = () => aturZoom(zoom <= 2 ? zoom - .5 : zoom - 1);
+$('zoomNilai').onclick = () => aturZoom(1);
+// Cubit dua jari hanya di gambar kamera yang sedang besar; tampilan aplikasi lain tidak ikut membesar.
+for (const el of [$('kamBox'), $('kamForm')]) {
+  const jari = new Map(); let awal = null;
+  const jarak = () => { const [a, b] = [...jari.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  el.addEventListener('pointerdown', e => { jari.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (jari.size === 2) awal = {d: jarak(), z: zoom}; });
+  el.addEventListener('pointermove', e => {
+    if (!jari.has(e.pointerId)) return; jari.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (jari.size === 2 && awal && aliran && (el.id === 'kamBox' ? cfg.kamBesar : el.classList.contains('besar'))) { aturZoom(awal.z * jarak() / awal.d); cubitAkhir = Date.now(); }
+  });
+  const lepas = e => { jari.delete(e.pointerId); if (jari.size < 2) { if (awal) cubitAkhir = Date.now(); awal = null; } };
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(n, lepas);
+}
+
+/* ---------- Tombol Kembali HP ---------- */
+// Kamera besar dikecilkan dulu; di layar biasa, Kembali sekali lagi dalam 2 detik baru keluar aplikasi.
+let kembaliSiap = 0;
+const jaga = () => { if (!history.state?.jaga) history.pushState({jaga: 1}, ''); };
+document.addEventListener('pointerdown', jaga); // Chrome hanya menghitung riwayat yang dibuat setelah sentuhan
+addEventListener('popstate', () => {
+  // Browser lama: Kembali tidak menutup jendela isian sendiri, jadi ditutup di sini.
+  const d = [...document.querySelectorAll('dialog[open]')].pop();
+  if (d) { if (d.dispatchEvent(new Event('cancel', {cancelable: true}))) d.close(); jaga(); return; }
+  if (cfg.kamBesar && !$('kamBox').hidden) { cfg.kamBesar = false; saveCfg(); ukuranKamera(); jaga(); return; }
+  if (memilih) { picking(false); jaga(); return; }
+  // Riwayat penjaga sengaja tidak dipasang lagi selama 2 detik, supaya Kembali berikutnya keluar dari aplikasi.
+  kembaliSiap = Date.now(); toast('Tekan Kembali sekali lagi untuk keluar dari aplikasi.', null, null, 2000);
+  setTimeout(() => { if (Date.now() - kembaliSiap >= 1900) jaga(); }, 2000);
+});
+// Di isian aset: kamera besar dikecilkan dulu, isian belum ditutup.
+$('dForm').addEventListener('cancel', e => { if ($('kamForm').classList.contains('besar')) { e.preventDefault(); $('kamForm').classList.remove('besar'); zoomAwal(); } });
 // Kamera depan atau belakang. Gambar kamera depan dicerminkan di layar, fotonya tetap tidak terbalik.
 function tandaKamera() {
   for (const v of [$('video'), $('videoForm')]) v.classList.toggle('cermin', !!cfg.kamDepan);
@@ -538,27 +598,32 @@ function tandaKamera() {
   for (const i of [$('inCepat'), $('inForm')]) i.setAttribute('capture', cfg.kamDepan ? 'user' : 'environment');
 }
 $('kamBalik').onclick = $('kamBalikF').onclick = () => {
-  cfg.kamDepan = !cfg.kamDepan; saveCfg(); tandaKamera();
-  aliran?.getTracks().forEach(t => t.stop()); pasangAliran(null); sentuh = Date.now(); aturKamera(true);
+  cfg.kamDepan = !cfg.kamDepan; saveCfg(); tandaKamera(); zoom = 1;
+  aliran?.getTracks().forEach(t => t.stop()); pasangAliran(null); aturZoom(1); sentuh = Date.now(); aturKamera(true);
   toast(cfg.kamDepan ? 'Kamera depan' : 'Kamera belakang', null, null, 1000, true);
 };
 tandaKamera();
 let ukurKini = null;
 function ukuranKamera() {
   $('kiri').classList.toggle('besar', !!cfg.kamBesar && !$('kamBox').hidden);
+  $('kamZoom').hidden = !cfg.kamBesar || $('kamBox').hidden || !aliran;
   if (ukurKini === !!cfg.kamBesar) return; ukurKini = !!cfg.kamBesar;
-  $('kamUkur').innerHTML = ukurKini ? ikon('kecil') + 'Kecilkan/Lihat peta' : 'Besarkan';
+  if (!ukurKini && !$('kamForm').classList.contains('besar')) zoomAwal(); // gambar kecil selalu tanpa zoom
+  if (ukurKini) aturZoom(zoom);
+  $('kamUkur').innerHTML = ukurKini ? ikon('kecil') + 'Kecilkan/Lihat peta' : ikon('besar');
   $('kamBox').setAttribute('aria-label', ukurKini ? 'Kecilkan kamera, lihat peta' : 'Besarkan kamera');
 }
 ukuranKamera();
-$('kamForm').onclick = () => { if (!aliran) { sentuh = Date.now(); return aturKamera(true); } $('kamForm').classList.toggle('besar'); };
+$('kamForm').onclick = () => { if (Date.now() - cubitAkhir < 500) return; if (!aliran) { sentuh = Date.now(); return aturKamera(true); } if (!$('kamForm').classList.toggle('besar')) zoomAwal(); };
 
 function jepret() { // janji berisi foto, atau null bila kamera belum siap
   const v = $('dForm').open && $('videoForm').videoWidth ? $('videoForm') : $('video');
   if (!aliran || !v.videoWidth) { sentuh = Date.now(); aturKamera(true); toast('Kamera sedang dinyalakan. Tekan Foto lagi.'); return null; }
-  const k = Math.min(1, SISI_SIMPAN / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'), info = infoSekarang();
-  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
-  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  // zoom tanpa dukungan kamera: ambil bagian tengah sesuai yang terlihat di layar
+  const z = zoomAsli ? 1 : zoom, sw = v.videoWidth / z, sh = v.videoHeight / z, sx = (v.videoWidth - sw) / 2, sy = (v.videoHeight - sh) / 2;
+  const k = Math.min(1, SISI_SIMPAN / Math.max(sw, sh)), c = document.createElement('canvas'), info = infoSekarang();
+  c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob(b => b ? ok(Object.assign(b, {info})) : no(Error('foto')), 'image/jpeg', MUTU_SIMPAN));
 }
 

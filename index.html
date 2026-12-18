@@ -102,8 +102,18 @@ button.dark{background:var(--ink);border-color:var(--ink);color:#fff}
 #kamForm .kamMati{font-size:13px;padding:4px}
 .cermin{transform:scaleX(-1)}
 .balik{display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:10px;background:#14181fd9;color:#fff}
-#kamBalik{position:absolute;left:6px;top:6px;z-index:2}
-.besar #kamBalik{left:10px;top:10px}
+/* Gambar kamera kecil: tombol ganti kamera dan besarkan berupa ikon kecil yang tembus pandang */
+#kamBalik{position:absolute;left:7px;top:7px;z-index:2;width:32px;height:32px;border-radius:8px;background:#14181f66}
+#kamBalik svg{width:18px;height:18px}
+.besar #kamBalik{left:10px;top:10px;width:44px;height:44px;border-radius:10px;background:#14181fb3}
+.besar #kamBalik svg{width:24px;height:24px}
+/* Cubit di gambar kamera besar hanya mengubah zoom kamera, bukan seluruh tampilan */
+.besar #kamBox,#kamForm.besar{touch-action:none}
+#kamZoom{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:2;display:grid;gap:8px}
+#kamZoom[hidden]{display:none}
+#kamZoom button{width:48px;height:48px;min-height:0;padding:0;border:0;border-radius:24px;background:#14181fb3;color:#fff;font-size:26px;font-weight:600;line-height:1}
+#kamZoom #zoomNilai{font-size:14px;font-weight:700}
+#kamZoom button:disabled{opacity:.35}
 .kamAtas{display:flex;justify-content:center;align-items:flex-end;gap:8px;margin-top:8px}
 .kamAtas::before{content:"";width:44px}
 .jenisFile{margin:6px 0;padding-left:20px}.jenisFile li{margin:4px 0}
@@ -118,7 +128,10 @@ button.dark{background:var(--ink);border-color:var(--ink);color:#fff}
 #dData .df button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;min-height:52px}
 .format button{display:grid;justify-items:center;align-content:start;gap:2px;padding:10px 4px;line-height:1.2}
 .format small{font-size:13px;font-weight:400;color:var(--ink)}
-#kamUkur{position:absolute;right:6px;top:6px;background:#14181fd9;color:#fff;border-radius:7px;padding:3px 9px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+#kamUkur{position:absolute;right:4px;top:4px;width:32px;height:32px;background:#14181f66;color:#fff;border-radius:8px;display:grid;place-items:center}
+#kamUkur svg{width:18px;height:18px}
+.besar #kamUkur{width:auto;height:auto;background:#14181fd9;display:flex;align-items:center;gap:8px;font-weight:600}
+.besar #kamUkur svg{width:22px;height:22px}
 #kiri.besar{inset:0;width:auto;gap:0}
 .besar #kamBox{flex:1;height:auto;min-height:0;border:0;border-radius:0}
 .besar #area{border-radius:0;font-size:15px;padding:6px}
@@ -197,7 +210,7 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
   <div id="menu"><button id="data" data-ikon="data">Data aset</button><button id="exp" data-ikon="ekspor">Export</button></div>
   <div id="tools"><button id="loc" data-ikon="lokasi">Posisi saya</button><button id="base" data-ikon="satelit">Satelit</button><button id="pick" data-ikon="tandai">Tandai di peta</button></div>
   <svg id="cross" viewBox="0 0 44 44" hidden><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#fff" stroke-width="6"/><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#c62828" stroke-width="3"/><circle cx="22" cy="22" r="2.5" fill="#c62828"/></svg>
-  <div id="kiri"><button id="kamBox" hidden><video id="video" playsinline muted></video><span class="kamMati">Ketuk untuk menyalakan kamera</span><span id="kamUkur"></span></button><button id="kamBalik" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan" hidden></button><div id="area" role="status" hidden><span id="areaTeks"></span></div></div>
+  <div id="kiri"><button id="kamBox" hidden><video id="video" playsinline muted></video><span class="kamMati">Ketuk untuk menyalakan kamera</span><span id="kamUkur"></span></button><button id="kamBalik" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan" hidden></button><div id="kamZoom" hidden><button id="zoomPlus" aria-label="Perbesar zoom">+</button><button id="zoomNilai" aria-label="Kembalikan zoom ke 1 kali">1.0×</button><button id="zoomMin" aria-label="Perkecil zoom">−</button></div><div id="area" role="status" hidden><span id="areaTeks"></span></div></div>
   <div id="izin" role="alert" hidden></div>
   <section id="card" hidden></section>
 </main>

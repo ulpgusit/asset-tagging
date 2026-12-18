@@ -84,38 +84,76 @@ function writeXlsx(rows, photos = [], atas = false) {
   ]);
 }
 
-// Membaca sheet pertama; hasilnya larik objek {Penyulang:…, Kode:…}.
-async function readXlsx(blob) {
+// Membuka file zip (xlsx, kmz, swmz): daftar nama berkas, lalu isi per berkas bila diminta.
+async function bukaZip(blob) {
   const buf = await blob.arrayBuffer(), v = new DataView(buf), dec = new TextDecoder(), files = {};
   let e = buf.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw Error('Ini bukan file .xlsx.');
+  if (e < 0) throw Error('File rusak atau formatnya tidak dikenali.');
   let p = v.getUint32(e + 16, true);
   for (let i = v.getUint16(e + 10, true); i--;) {
     const nl = v.getUint16(p + 28, true);
     files[dec.decode(new Uint8Array(buf, p + 46, nl))] = {m: v.getUint16(p + 10, true), s: v.getUint32(p + 20, true), o: v.getUint32(p + 42, true)};
     p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
   }
-  const xml = async name => {
+  const bytes = async name => {
     const f = files[name]; if (!f) return null;
     const raw = new Uint8Array(buf, f.o + 30 + v.getUint16(f.o + 26, true) + v.getUint16(f.o + 28, true), f.s);
-    const text = f.m ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : dec.decode(raw);
-    return new DOMParser().parseFromString(text, 'application/xml');
+    return f.m ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : raw.slice();
   };
-  const tags = (n, t) => [...n.getElementsByTagNameNS('*', t)];
+  const text = async name => { const b = await bytes(name); return b && dec.decode(b); };
+  const xml = async name => { const t = await text(name); return t && new DOMParser().parseFromString(t, 'application/xml'); };
+  return {names: Object.keys(files), bytes, text, xml};
+}
+
+// Membaca sheet pertama; hasilnya larik objek {Penyulang:…, Kode:…}.
+// Foto di baris itu (mengambang di atas sel atau di dalam sel) ada di o.__foto sebagai larik byte gambar.
+async function readXlsx(blob) {
+  const z = await bukaZip(blob), xml = z.xml, RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const tags = (n, t) => n ? [...n.getElementsByTagNameNS('*', t)] : [];
   const texts = n => tags(n, 't').map(t => t.textContent).join('');
   const sst = await xml('xl/sharedStrings.xml'), ss = sst ? tags(sst, 'si').map(texts) : [];
-  const sheet = await xml(Object.keys(files).filter(n => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()[0]);
+  const sheetPath = z.names.filter(n => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()[0], sheet = sheetPath && await xml(sheetPath);
   if (!sheet) throw Error('Tidak ada sheet di file ini.');
+  const vm = []; // [nomor baris, indeks nilai gambar di dalam sel]
   const rows = tags(sheet, 'row').map(r => {
-    const o = {};
+    const o = {__baris: +r.getAttribute('r')};
     for (const c of tags(r, 'c')) {
       const t = c.getAttribute('t'), val = tags(c, 'v')[0]?.textContent ?? '';
+      if (c.getAttribute('vm')) { vm.push([o.__baris, +c.getAttribute('vm')]); continue; }
       o[c.getAttribute('r').replace(/\d/g, '')] = (t === 's' ? ss[+val] ?? '' : t === 'inlineStr' ? texts(c) : val).trim();
     }
     return o;
   });
   const head = rows.shift() || {}, names = Object.values(head);
   for (const n of ['Penyulang', 'Jenis Aset', 'Latitude', 'Longitude']) if (!names.includes(n)) throw Error(`Kolom "${n}" tidak ada. Pakai file dengan format template aset.`);
-  return rows.map(r => Object.fromEntries(Object.entries(head).map(([c, n]) => [n, r[c] ?? ''])));
+
+  // Foto
+  const folder = p => p.slice(0, p.lastIndexOf('/') + 1);
+  const jalur = (dasar, t) => { if (t.startsWith('/')) return t.slice(1); const out = []; for (const s of (folder(dasar) + t).split('/')) s === '..' ? out.pop() : s !== '.' && out.push(s); return out.join('/'); };
+  const relasi = async p => { const d = await xml(folder(p) + '_rels/' + p.split('/').pop() + '.rels'); return Object.fromEntries(tags(d, 'Relationship').map(r => [r.getAttribute('Id'), {type: r.getAttribute('Type'), target: jalur(p, r.getAttribute('Target'))}])); };
+  const foto = {}, tambah = async (baris, p) => { const b = p && await z.bytes(p); if (b) (foto[baris] ||= []).push(b); };
+  try {
+    for (const r of Object.values(await relasi(sheetPath)).filter(r => r.type.endsWith('/drawing'))) {
+      const d = await xml(r.target); if (!d) continue;
+      const dr = await relasi(r.target);
+      for (const a of [...tags(d, 'twoCellAnchor'), ...tags(d, 'oneCellAnchor')]) {
+        const baris = +tags(tags(a, 'from')[0], 'row')[0]?.textContent + 1, id = tags(a, 'blip')[0]?.getAttributeNS(RNS, 'embed');
+        if (baris && dr[id]) await tambah(baris, dr[id].target);
+      }
+    }
+    if (vm.length) {
+      const wb = Object.values(await relasi('xl/workbook.xml')), cari = s => wb.find(r => r.type.endsWith(s))?.target;
+      const meta = await xml(cari('/sheetMetadata') || 'xl/metadata.xml'), rv = await xml(cari('/rdRichValue') || 'xl/richData/rdrichvalue.xml');
+      const st = await xml(cari('/rdRichValueStructure') || 'xl/richData/rdrichvaluestructure.xml'), relPath = cari('/richValueRel') || 'xl/richData/richValueRel.xml', rel = await xml(relPath);
+      const fm = tags(meta, 'futureMetadata').find(x => x.getAttribute('name') === 'XLRICHVALUE');
+      const fmb = tags(fm, 'bk').map(b => +tags(b, 'rvb')[0]?.getAttribute('i'));
+      const vmb = tags(tags(meta, 'valueMetadata')[0], 'bk').map(b => fmb[+tags(b, 'rc')[0]?.getAttribute('v')]);
+      const kunci = tags(st, 's').map(s => tags(s, 'k').map(k => k.getAttribute('n')).indexOf('_rvRel:LocalImageIdentifier'));
+      const gambar = tags(rv, 'rv').map(x => { const k = kunci[+x.getAttribute('s')]; return k >= 0 ? +tags(x, 'v')[k]?.textContent : NaN; });
+      const rid = tags(rel, 'rel').map(e => e.getAttributeNS(RNS, 'id')), rr = await relasi(relPath);
+      for (const [baris, v] of vm) await tambah(baris, rr[rid[gambar[vmb[v - 1]]]]?.target);
+    }
+  } catch { /* foto yang tidak terbaca dilewati, datanya tetap dimuat */ }
+  return rows.map(r => ({...Object.fromEntries(Object.entries(head).filter(([c]) => c !== '__baris').map(([c, n]) => [n, r[c] ?? ''])), __foto: foto[r.__baris] || []}));
 }

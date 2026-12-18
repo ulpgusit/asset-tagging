@@ -1,9 +1,14 @@
 'use strict';
 /* ===== Daftar pilihan: ubah di sini bila ada perubahan ===== */
-const PENYULANG = ['FK.01','FK.02','FK.03','GB.02','GB.03','GMW.02','GMW.03','GMW.07','GN.02','GN.04','GN.05','GST.01','GST.02','GST.03'];
+// Penyulang per ULP. Satu penyulang boleh ada di lebih dari satu ULP.
+const ULP = {
+  'Gunungsitoli': ['FK.01','FK.02','FK.03','GB.02','GB.03','GMW.02','GMW.03','GMW.07','GN.02','GN.04','GN.05','GST.01','GST.02','GST.03'],
+  'Nias Barat': ['NS.03','FK.01','GN.01'],
+  'Teluk Dalam': ['NS.01','NS.02','NS.03','NS.05','GTD.01','GTD.02']
+};
 const KONSTRUKSI = ['C1','C2','C4','C5','C7','C8','C9','C11','B1','B2','B4','B5','B7','B8','B9','B11'];
 const KAPASITAS = [16,25,50,100,160,200,250,315,400];
-const SECTION = [1,2,3,4,5,6], LAYER = [1,2,3], JURUSAN = [1,2,3,4];
+const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3,4];
 // kode, nama, singkatan di peta, warna, kode di Excel (bila berbeda). Urutan ini dipakai di "Aset lain".
 const JENIS = [
   ['jtm_tiang','Tiang','T','#14181f'],
@@ -12,6 +17,7 @@ const JENIS = [
   ['jtm_fco_lat','FCO Lateral','FCOL','#c62828','jtm_fco_jar'],
   ['jtm_lbs','LBS','LBS','#c62828'],
   ['jtm_lbsm','LBS Motorized','LBSM','#c62828'],
+  ['jtm_ds','DS','DS','#c62828'],
   ['jtm_recloser','Recloser','REC','#c62828'],
   ['jtm_penangkal_petir','Penangkal Petir','LA','#00695c'],
   ['jtm_gsw','GSW','GSW','#00695c'],
@@ -28,7 +34,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const jenisOf = id => JENIS.find(j => j.id === id) || {id, nama: id, kode: '?', warna: '#555', excel: id};
 // Di Excel kedua FCO berkode sama; yang bernama LATERAL dikenali sebagai FCO Lateral.
-const jenisDari = (kode, nama) => kode === 'jtm_fco_jar' && /lateral/i.test(nama) ? 'jtm_fco_lat' : kode;
+const jenisDari = (kode, nama) => kode === 'jtm_fco_jar' && /\blat(eral)?\b/i.test(nama) ? 'jtm_fco_lat' : kode;
 const natural = (a, b) => String(a).localeCompare(String(b), 'id', {numeric: true});
 const isGardu = j => BERGARDU.includes(j);
 
@@ -39,6 +45,8 @@ const IKON = {
   peta: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>',
   tandai: '<path d="M12 21s7-6.500 7-12a7 7 0 1 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
   batal: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trafo: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  lain: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M17.500 14v7M14 17.500h7"/>',
   data: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   ekspor: '<path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/>',
   bagi: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.600 10.500l6.800-4M8.600 13.500l6.800 4"/>',
@@ -52,9 +60,12 @@ const ikon = n => `<svg class="ik" viewBox="0 0 24 24" width="20" height="20" fi
 document.querySelectorAll('[data-ikon]').forEach(b => b.insertAdjacentHTML('afterbegin', ikon(b.dataset.ikon)));
 
 /* ---------- Penyimpanan di HP ---------- */
-let cfg = {penyulang: '', section: 1, layer: 1, tambahan: [], ekspor: {}, base: 'osm'};
+let cfg = {ulp: '', penyulang: '', section: 1, layer: 1, tambahan: [], ulpBaru: [], tambahanUlp: {}, pUlp: {}, sectionMax: 0, ekspor: {}, base: 'osm'};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('cfg') || '{}')); } catch {}
 const saveCfg = () => { try { localStorage.setItem('cfg', JSON.stringify(cfg)); } catch {} };
+// Versi lama hanya untuk ULP Gunungsitoli: penyulang tambahan lama masuk ke sana.
+if (cfg.tambahan.length) { const g = cfg.tambahanUlp['Gunungsitoli'] ||= []; cfg.tambahan.forEach(p => g.includes(p) || g.push(p)); cfg.tambahan = []; saveCfg(); }
+if (!cfg.ulp && cfg.penyulang) { cfg.ulp = ulpDari(cfg.penyulang); saveCfg(); }
 let recs = [];
 const dbReady = new Promise((ok, no) => {
   const r = indexedDB.open('inspeksi-aset', 2);
@@ -70,8 +81,17 @@ async function dbDo(fn, store = 'aset') {
   });
 }
 
-const feeders = () => [...new Set([...PENYULANG, ...cfg.tambahan, ...recs.map(r => r.penyulang)])].filter(Boolean).sort(natural);
-const untukEkspor = () => recs.filter(r => r.ubah > (cfg.ekspor[r.penyulang] || 0)).length;
+const unik = a => [...new Set(a)].filter(Boolean).sort(natural);
+const ulpList = () => [...Object.keys(ULP), ...cfg.ulpBaru];
+function ulpDari(p, cadangan = 'Gunungsitoli') { return Object.keys(ULP).find(u => ULP[u].includes(p)) || Object.keys(cfg.tambahanUlp).find(u => cfg.tambahanUlp[u].includes(p)) || cadangan; }
+const ulpRec = r => r.ulp || ulpDari(r.penyulang);
+const penyulangUlp = u => unik([...(ULP[u] || []), ...(cfg.tambahanUlp[u] || []), ...recs.filter(r => ulpRec(r) === u).map(r => r.penyulang)]);
+const feeders = () => unik([...Object.values(ULP).flat(), ...Object.values(cfg.tambahanUlp).flat(), ...cfg.tambahan, ...recs.map(r => r.penyulang)]);
+// Export selalu per ULP. Penanda "sudah diekspor" disimpan per ULP dan penyulang.
+const ulpAda = () => [...new Set([...ulpList(), ...recs.map(ulpRec)])].filter(u => recs.some(r => ulpRec(r) === u));
+const pilihUlpAda = u => { const a = ulpAda(); return a.includes(u) ? u : a.includes(cfg.ulp) ? cfg.ulp : a[0] || ''; };
+const labelFile = (u, p) => `ULP ${u} ${p || 'semua penyulang'}`;
+const untukEkspor = () => recs.filter(r => r.ubah > (cfg.ekspor[ulpRec(r) + '|' + r.penyulang] || cfg.ekspor[r.penyulang] || 0)).length;
 
 /* ---------- Pesan ---------- */
 let toastT;
@@ -156,7 +176,7 @@ function drawMarks() {
   marks.clearLayers();
   const stack = {};
   for (const r of recs) {
-    const dim = r.penyulang !== cfg.penyulang ? .45 : 1, ll = [r.lat, r.lon], j = jenisOf(r.jenis);
+    const dim = r.penyulang !== cfg.penyulang || ulpRec(r) !== cfg.ulp ? .45 : 1, ll = [r.lat, r.lon], j = jenisOf(r.jenis);
     let m;
     if (r.jenis === 'jtm_tiang') m = L.circleMarker(ll, {radius: 8, color: '#14181f', weight: 3, fillColor: '#ffd21f', fillOpacity: dim, opacity: dim});
     else {
@@ -193,17 +213,17 @@ function showCard(r) {
 
 /* ---------- Formulir ---------- */
 let f = null, editing = false;
-function nextName(p) {
-  const max = recs.reduce((m, r) => r.jenis === 'jtm_tiang' && r.penyulang === p && r.nama.startsWith(p + '.') ? Math.max(m, parseInt(r.nama.slice(p.length + 1)) || 0) : m, 0);
+function nextName(p, u = cfg.ulp) { // nomor tiang berurutan per penyulang di tiap ULP
+  const max = recs.reduce((m, r) => r.jenis === 'jtm_tiang' && r.penyulang === p && ulpRec(r) === u && r.nama.startsWith(p + '.') ? Math.max(m, parseInt(r.nama.slice(p.length + 1)) || 0) : m, 0);
   return `${p}.${String(max + 1).padStart(2, '0')}`;
 }
 function openForm(r, edit) {
   if (!cfg.penyulang && !r.penyulang) { openCtx(); return toast('Pilih penyulang dulu.'); }
   editing = !!edit;
-  f = {id: '', penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: '', kon: [], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], acc: null, ...structuredClone(r)};
+  f = {id: '', ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: '', kon: [], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], acc: null, ...structuredClone(r)};
   f.dua = !!f.dua || f.kon.length > 1; f.err = ''; f.detail = false;
   f.ringkas = !edit && !!r.jenis; // jenis sudah dipilih lewat tombol: langsung ke pertanyaannya
-  if (!edit && f.jenis === 'jtm_tiang') f.nama = nextName(f.penyulang);
+  if (!edit && f.jenis === 'jtm_tiang') f.nama = nextName(f.penyulang, ulpRec(f));
   $('fDel').hidden = !edit; renderForm(); $('dForm').showModal(); $('fB').scrollTop = 0; saranNama(); muatContoh();
 }
 /* Tombol konstruksi, dipakai di layar depan dan di isian aset. s = {kon: [..], dua} */
@@ -228,6 +248,10 @@ function recent(key) {
 }
 const text = (key, label, attr = '') => `<label for="i_${key}">${label}</label><input id="i_${key}" data-i="${key}" value="${esc(f[key])}" autocomplete="off" ${attr}>${['nama','merk','vendor','ket'].includes(key) && f.jenis !== 'jtm_tiang' || ['merk','vendor','ket'].includes(key) ? recent(key) : ''}`;
 const withCur = (list, cur) => cur && !list.map(String).includes(String(cur)) ? [...list, cur] : list;
+// Section 1-9, bisa ditambah tanpa batas lewat tombol +
+const daftarSection = cur => Array.from({length: Math.max(SECTION.length, cfg.sectionMax || 0, +cur || 0)}, (_, i) => i + 1);
+const gridSection = cur => grid('section', daftarSection(cur), cur, 5).replace(/<\/div>$/, '<button data-k="tambahS" class="plus" aria-label="Tambah section">+</button></div>');
+function tambahSection(cur) { cfg.sectionMax = Math.max(daftarSection(cfg.section).length, daftarSection(cur).length) + 1; saveCfg(); return cfg.sectionMax; }
 
 function renderForm() {
   const tiang = f.jenis === 'jtm_tiang', gardu = isGardu(f.jenis), j = f.jenis && jenisOf(f.jenis);
@@ -238,11 +262,11 @@ function renderForm() {
   <div class="pos"><div>${f.lat.toFixed(7)}, ${f.lon.toFixed(7)}<br><small>${f.menumpang ? 'Titik sama dengan ' + esc(f.menumpang) : f.acc != null ? 'Akurasi GPS ±' + Math.round(f.acc) + ' m' : 'Titik dari peta atau file'}</small>${lewat}</div><button data-k="gps">${f.menumpang ? 'Pakai GPS' : 'Perbarui GPS'}</button></div>
   ${f.ringkas ? '<div class="chips"><button data-k="ganti">Ganti jenis aset</button></div>' : `<h3>Jenis aset</h3><div class="g jenis">${JENIS.map(x => `<button data-k="jenis" data-v="${x.id}" class="${x.id === f.jenis ? 'on' : ''}" aria-pressed="${x.id === f.jenis}">${x.nama}</button>`).join('')}</div>`}
   ${!j ? '' : `
-  ${gardu ? text('kode', 'Kode gardu <small>2 huruf + 3 angka, contoh GS 167</small>', 'maxlength="6" autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
+  ${gardu ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
   ${kon}
   ${fotoForm()}
-  <h3>Section</h3>${grid('section', withCur(SECTION, f.section), f.section, 6)}
+  <h3>Section</h3>${gridSection(f.section)}
   <h3>Layer</h3>${grid('layer', withCur(LAYER, f.layer), f.layer, 6)}
   <details ${f.detail ? 'open' : ''}><summary>Detail lain (merk, nomor seri, keterangan)</summary>
   ${tiang ? text('nama', 'Nama tiang <small>nomor otomatis, boleh diubah</small>') : gardu ? text('nama', 'Nama <small>kosongkan bila sama dengan kode gardu</small>') : ''}
@@ -253,11 +277,11 @@ function renderForm() {
   $('fSave').disabled = $('fFoto').disabled = !j;
   $('fTanpa').hidden = editing; // saat mengubah, foto lama tetap ada
 }
-// "gs36" menjadi "GS 036"
+// "gs36" menjadi "GS 036". Ketikan yang tidak berpola 2 huruf + angka dibiarkan seperti yang diketik.
 function formatKode(s, done) {
-  const m = s.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{0,2})(\d{0,3})/);
-  if (!m) return '';
-  return m[2] ? (m[1].length === 2 ? `${m[1]} ${done ? m[2].padStart(3, '0') : m[2]}` : m[1]) : m[1];
+  const m = s.trim().match(/^([a-z]{2})[\s.\-]*(\d{1,3})$/i);
+  if (!m) return done ? s.trim().replace(/\s+/g, ' ') : s;
+  return `${m[1].toUpperCase()} ${done ? m[2].padStart(3, '0') : m[2]}`;
 }
 $('fB').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
@@ -265,15 +289,16 @@ $('fB').addEventListener('click', e => {
   if (k === 'ganti') { f.ringkas = false; return renderForm(); }
   f.dirty = true;
   if (k === 'jenis') {
-    if (f.namaAuto || f.nama === nextName(f.penyulang)) { f.nama = ''; f.namaAuto = false; }
+    if (f.namaAuto || f.nama === nextName(f.penyulang, ulpRec(f))) { f.nama = ''; f.namaAuto = false; }
     f.jenis = v;
-    if (v === 'jtm_tiang' && !f.nama) f.nama = nextName(f.penyulang);
+    if (v === 'jtm_tiang' && !f.nama) f.nama = nextName(f.penyulang, ulpRec(f));
   }
   else if (k === 'kon') tekanKon(f, v);
   else if (k === 'gps') {
     if (!gpsFresh()) return toast(gpsErr || 'Sinyal GPS belum didapat.');
     Object.assign(f, {lat: +pos.lat.toFixed(7), lon: +pos.lon.toFixed(7), acc: pos.acc, menumpang: ''});
   }
+  else if (k === 'tambahS') f.section = tambahSection(f.section);
   else if (['section', 'layer'].includes(k)) f[k] = +v;
   else if (['kap', 'jur'].includes(k)) f[k] = String(f[k]) === v ? '' : +v; // ketuk lagi untuk mengosongkan
   else { f[k] = v; if (k === 'nama') f.namaAuto = false; }
@@ -282,7 +307,7 @@ $('fB').addEventListener('click', e => {
 });
 $('fB').addEventListener('input', e => {
   const k = e.target.dataset.i; if (!k) return;
-  if (k === 'kode') e.target.value = formatKode(e.target.value);
+  if (k === 'kode') { const x = formatKode(e.target.value); if (x !== e.target.value) e.target.value = x; }
   f[k] = e.target.value; f.dirty = true; if (k === 'nama') f.namaAuto = false; simpanDraf();
 });
 $('fB').addEventListener('change', e => { if (e.target.dataset.i === 'kode') e.target.value = f.kode = formatKode(f.kode, true); });
@@ -295,10 +320,9 @@ function isianBenar() {
   f.kon = f.kon.filter(Boolean);
   if (konKurang(f)) return fail('2P aktif: pilih konstruksi tiang kedua, atau ketuk 2P untuk membatalkan.');
   if (f.jenis === 'jtm_tiang' && !f.kon.length) return fail('Pilih konstruksi tiang dulu.');
-  if (gardu && f.kode && !/^[A-Z]{2} \d{3}$/.test(f.kode)) return fail('Kode gardu harus 2 huruf dan 3 angka, contoh GS 167.');
   if (gardu && !f.nama) f.nama = f.kode;
   if (!f.nama) return fail(gardu ? 'Isi kode gardu. Bila gardu belum berkode, isi Nama di Detail lain.' : 'Isi nama aset dulu.');
-  if (f.jenis === 'jtm_tiang' && recs.some(r => r.id !== f.id && r.jenis === f.jenis && r.penyulang === f.penyulang && r.nama === f.nama)) return fail(`Nama ${f.nama} sudah dipakai. Ganti nomornya di Detail lain.`);
+  if (f.jenis === 'jtm_tiang' && recs.some(r => r.id !== f.id && r.jenis === f.jenis && r.penyulang === f.penyulang && ulpRec(r) === ulpRec(f) && r.nama === f.nama)) return fail(`Nama ${f.nama} sudah dipakai. Ganti nomornya di Detail lain.`);
   return true;
 }
 async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
@@ -366,7 +390,7 @@ function renderCepat() {
   const t = k => `data-c="${k}"`;
   $('konpad').innerHTML = konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] !== 'B')) +
     `<button data-c="panah" class="${bukaB ? 'on' : ''}" aria-expanded="${bukaB}" aria-controls="konB" aria-label="${bukaB ? 'Sembunyikan' : 'Tampilkan'} B1 sampai B11">B${ikon(bukaB ? 'turun' : 'naik')}</button>` +
-    duaTombol(cepat, t) + '<button data-c="trafo" class="trafo">Trafo</button>';
+    duaTombol(cepat, t) + '<button data-c="trafo" class="trafo">' + ikon('trafo') + 'Trafo</button>';
   $('konB').hidden = !bukaB; $('konB').innerHTML = konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] === 'B'));
   const kon = cepat.kon.join(', ') + (konKurang(cepat) ? ' + …' : '');
   document.querySelectorAll('[data-kon]').forEach(e => e.textContent = kon);
@@ -386,7 +410,7 @@ const konSiap = () => !konKurang(cepat) || (toast('2P aktif: pilih konstruksi ti
 function simpanCepat(t, foto) {
   if (Date.now() < kunci) return; // ketukan ganda
   kunci = Date.now() + 1000;
-  const now = Date.now(), r = {id: crypto.randomUUID(), penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now};
+  const now = Date.now(), r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now};
   recs.push(r); terakhir = r.id; cepat = {kon: [KON_AWAL], dua: false};
   $('card').hidden = true; refresh(); navigator.vibrate?.(60);
   $('akhir').classList.remove('baru'); void $('akhir').offsetWidth; $('akhir').classList.add('baru');
@@ -418,7 +442,7 @@ $('lain').onclick = $('lainpick').onclick = () => asetLain('');
 function asetLain(jenis) {
   if (!siap()) return;
   const t = titik(), dariPeta = memilih; if (dariPeta) picking(false);
-  const [d, tiang] = recs.filter(r => r.jenis === 'jtm_tiang' && r.penyulang === cfg.penyulang).map(r => [meter(t, r), r]).reduce((m, x) => x[0] < m[0] ? x : m, [Infinity]);
+  const [d, tiang] = recs.filter(r => r.jenis === 'jtm_tiang' && r.penyulang === cfg.penyulang && ulpRec(r) === cfg.ulp).map(r => [meter(t, r), r]).reduce((m, x) => x[0] < m[0] ? x : m, [Infinity]);
   $('card').hidden = true;
   const pilihan = {kon: [...cepat.kon], dua: cepat.dua}, diubah = cepat.dua || cepat.kon[0] !== KON_AWAL; // pilihan petugas menang atas konstruksi tiang terdekat
   if (d <= JARAK_TIANG) openForm({lat: tiang.lat, lon: tiang.lon, acc: tiang.acc, section: tiang.section, layer: tiang.layer, ...(diubah ? pilihan : {kon: [...tiang.kon]}), jenis, menumpang: tiang.nama});
@@ -474,7 +498,7 @@ const bangun = () => { sentuh = Date.now(); if (!aliran) aturKamera(); };
 document.addEventListener('pointerdown', bangun);
 setInterval(() => aturKamera(), 5000);
 new MutationObserver(() => { $('kamForm').classList.remove('besar'); if (aliran) pasangAliran(aliran); aturKamera(); }).observe($('dForm'), {attributeFilter: ['open']});
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { sentuh = Date.now(); gpsOtomatis(); mintaIzin(); } aturKamera(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { sentuh = Date.now(); gpsOtomatis(); mintaIzin(); cekHari(); } aturKamera(); });
 $('kamBox').onclick = () => { if (!aliran) { sentuh = Date.now(); return aturKamera(true); } cfg.kamBesar = !cfg.kamBesar; saveCfg(); ukuranKamera(); };
 let ukurKini = null;
 function ukuranKamera() {
@@ -510,51 +534,87 @@ $('inCepat').onchange = e => {
 
 /* ---------- Penyulang, section, layer ---------- */
 function renderCtx() {
-  const n = recs.filter(r => r.penyulang === cfg.penyulang && r.jenis === 'jtm_tiang').length;
-  $('ctxP').textContent = cfg.penyulang || 'Pilih penyulang';
+  const n = recs.filter(r => r.penyulang === cfg.penyulang && ulpRec(r) === cfg.ulp && r.jenis === 'jtm_tiang').length;
+  $('ctxP').innerHTML = esc(cfg.penyulang || (cfg.ulp ? 'Pilih penyulang' : 'Pilih ULP')) + (cfg.ulp ? ` <small>${esc(cfg.ulp)}</small>` : '');
   $('ctxS').textContent = cfg.penyulang ? `Section ${cfg.section} · Layer ${cfg.layer} · ${n} tiang` : 'Ketuk di sini untuk mulai';
-  $('cB').innerHTML = `<div id="pasang"></div><h3>Penyulang</h3>${grid('penyulang', feeders(), cfg.penyulang, 3)}
+  const ps = cfg.ulp ? penyulangUlp(cfg.ulp) : [];
+  $('cB').innerHTML = `${wajibPilih ? '<p class="warn">Hari baru: pilih ULP dan penyulang, lalu tekan Mulai.</p>' : ''}<div id="pasang"></div><h3>ULP</h3>${grid('ulp', ulpList(), cfg.ulp, 3)}
+  <div class="chips"><button data-k="tambahU">+ ULP lain</button></div><div id="baruU" hidden><label for="uBaru">Nama ULP <small>contoh Lahewa</small></label><div class="row"><input id="uBaru" autocapitalize="words" autocomplete="off"><button data-k="simpanU">Tambahkan</button></div></div>
+  ${!cfg.ulp ? '<p>Pilih ULP dulu. Daftar penyulangnya muncul setelah itu.</p>' : `<h3>Penyulang <small>ULP ${esc(cfg.ulp)}</small></h3>${ps.length ? grid('penyulang', ps, cfg.penyulang, 3) : '<p>Belum ada penyulang di ULP ini. Ketuk + Penyulang lain.</p>'}
   <div class="chips"><button data-k="tambah">+ Penyulang lain</button></div><div id="baru" hidden><label for="pBaru">Nama penyulang <small>contoh GMW.06</small></label><div class="row"><input id="pBaru" autocapitalize="characters" autocomplete="off"><button data-k="simpanP">Tambahkan</button></div></div>
-  <h3>Section</h3>${grid('section', withCur(SECTION, cfg.section), cfg.section, 6)}<h3>Layer</h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}`;
+  <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer</h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}`}`;
+  $('cT').textContent = wajibPilih ? 'Lokasi kerja hari ini' : 'Lokasi kerja';
+  $('cSelesai').textContent = wajibPilih ? 'Mulai' : 'Selesai'; $('cSelesai').disabled = wajibPilih && !cfg.penyulang;
   tampilPasang(); renderCepat();
 }
 function openCtx() { renderCtx(); if (!$('dCtx').open) $('dCtx').showModal(); }
+// Ganti ULP: penyulang terakhir di ULP itu dipilih lagi, bila ada.
+function pilihUlp(u) { cfg.ulp = u; const ps = penyulangUlp(u); if (!ps.includes(cfg.penyulang)) cfg.penyulang = !wajibPilih && ps.includes(cfg.pUlp[u]) ? cfg.pUlp[u] : ''; }
+/* Hari baru: petugas wajib memilih lokasi kerja dulu. ULP terakhir tetap terpilih, penyulang dipilih ulang. */
+let wajibPilih = false;
+const hariIni = () => new Date().toLocaleDateString('sv');
+function cekHari() {
+  if (wajibPilih || cfg.hari === hariIni()) return;
+  wajibPilih = true; cfg.penyulang = ''; saveCfg();
+  if (memilih) picking(false);
+  openCtx(); drawMarks(); aturKamera();
+}
+function selesaiPilih() { // tombol Selesai / Mulai
+  if (wajibPilih) { if (!cfg.penyulang) return; wajibPilih = false; cfg.hari = hariIni(); saveCfg(); renderCtx(); }
+  $('dCtx').close();
+}
+$('cSelesai').onclick = selesaiPilih;
+$('dCtx').addEventListener('cancel', e => { if (wajibPilih) { e.preventDefault(); selesaiPilih(); } }); // tombol kembali HP
+$('dCtx').addEventListener('close', () => { if (wajibPilih) setTimeout(openCtx); }); // tertutup paksa: buka lagi
 $('ctx').onclick = openCtx;
 $('cB').onclick = e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const {k, v} = b.dataset;
   if (k === 'pasang') { const a = ajakan; ajakan = null; a?.prompt(); return tampilPasang(); }
   if (k === 'tambah') { $('baru').hidden = false; return $('pBaru').focus(); }
-  if (k === 'simpanP') {
+  if (k === 'tambahU') { $('baruU').hidden = false; return $('uBaru').focus(); }
+  if (k === 'simpanU') {
+    const u = $('uBaru').value.trim().replace(/^ULP\s+/i, '').replace(/\s+/g, ' ').replace(/(^|\s)\S/g, c => c.toUpperCase());
+    if (u.length < 2) return toast('Tulis nama ULP, contoh Lahewa.');
+    const ada = ulpList().find(x => x.toLowerCase() === u.toLowerCase());
+    if (!ada) cfg.ulpBaru.push(u);
+    pilihUlp(ada || u);
+  } else if (k === 'ulp') pilihUlp(v);
+  else if (k === 'tambahS') cfg.section = tambahSection(cfg.section);
+  else if (k === 'simpanP') {
     const p = $('pBaru').value.trim().toUpperCase().replace(/^([A-Z]+)[\s.]*(\d+)$/, (_, a, d) => `${a}.${d.padStart(2, '0')}`);
     if (!/^[A-Z]+\.\d{2,}$/.test(p)) return toast('Tulis seperti GMW.06.');
-    if (!feeders().includes(p)) cfg.tambahan.push(p);
-    cfg.penyulang = p;
-  } else cfg[k] = k === 'penyulang' ? v : +v;
+    const daftar = cfg.tambahanUlp[cfg.ulp] ||= [];
+    if (!penyulangUlp(cfg.ulp).includes(p)) daftar.push(p);
+    cfg.penyulang = cfg.pUlp[cfg.ulp] = p;
+  } else if (k === 'penyulang') cfg.penyulang = cfg.pUlp[cfg.ulp] = v;
+  else cfg[k] = +v;
   saveCfg(); renderCtx(); drawMarks(); aturKamera(); mintaIzin();
 };
 
 /* ---------- Daftar data ---------- */
-let filter = '', limit = 200;
-const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => (!filter || r.penyulang === filter) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
+let filter = '', filterU = '', limit = 200;
+const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => ulpRec(r) === filterU && (!filter || r.penyulang === filter) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
 function renderData() {
-  const ps = [...new Set(recs.map(r => r.penyulang))].sort(natural);
+  filterU = pilihUlpAda(filterU);
+  const us = ulpAda(), ps = unik(recs.filter(r => ulpRec(r) === filterU).map(r => r.penyulang));
   if (filter && !ps.includes(filter)) filter = '';
-  $('dF').innerHTML = ps.length > 1 ? ['', ...ps].map(p => `<button data-p="${esc(p)}" class="${p === filter ? 'on' : ''}">${esc(p || 'Semua')}</button>`).join('') : '';
+  $('dF').innerHTML = (us.length > 1 ? us.map(u => `<button data-u="${esc(u)}" class="${u === filterU ? 'on' : ''}">ULP ${esc(u)}</button>`).join('') + '<span class="pisah"></span>' : '')
+    + (ps.length > 1 ? ['', ...ps].map(p => `<button data-p="${esc(p)}" class="${p === filter ? 'on' : ''}">${esc(p || 'Semua penyulang')}</button>`).join('') : '');
   const rows = recs.filter(cocok()).reverse();
   $('dXlsx').disabled = $('dKmz').disabled = !rows.length;
   const count = JENIS.map(j => [j.nama, rows.filter(r => r.jenis === j.id).length]).filter(x => x[1]);
   $('dS').textContent = rows.length ? count.map(([n, c]) => `${c} ${n}`).join(', ') : recs.length ? 'Tidak ada data yang cocok.' : 'Belum ada data. Tekan Foto atau Simpan untuk mencatat aset pertama.';
   $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis); return `<button data-id="${esc(r.id)}"><span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
 }
-$('data').onclick = () => { limit = 200; renderData(); $('dData').showModal(); };
-// Yang diekspor = yang sedang tampil di daftar (sesuai penyulang dan pencarian).
+$('data').onclick = () => { limit = 200; filterU = ''; renderData(); $('dData').showModal(); };
+// Yang diekspor = yang sedang tampil di daftar (sesuai ULP, penyulang, dan pencarian).
 for (const [id, fmt] of [['dXlsx', 'xlsx'], ['dKmz', 'kmz']]) $(id).onclick = async e => {
-  const t = Date.now(), cari = $('q').value.trim(), p = filter;
-  if (await ekspor(fmt, recsFor(p).filter(cocok()), p, e.currentTarget) && fmt === 'xlsx' && !cari) exported(t, p);
+  const t = Date.now(), cari = $('q').value.trim(), u = filterU, p = filter;
+  if (await ekspor(fmt, recsFor(u, p).filter(cocok()), labelFile(u, p), e.currentTarget) && fmt === 'xlsx' && !cari) exported(t, u, p);
 };
 $('q').oninput = () => { limit = 200; renderData(); };
-$('dF').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.p; renderData(); } };
+$('dF').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('u' in b.dataset) { filterU = b.dataset.u; filter = ''; } else filter = b.dataset.p; limit = 200; renderData(); };
 $('dL').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('more' in b.dataset) { limit += 200; return renderData(); }
@@ -562,15 +622,15 @@ $('dL').onclick = e => {
 };
 
 /* ---------- Ekspor (Excel, KMZ, GPX) dan impor Excel ---------- */
-let pilih = '';
-function recsFor(p) {
+let pilih = '', pilihU = '';
+function recsFor(u, p) {
   const ord = id => JENIS.findIndex(j => j.id === id);
-  return recs.filter(r => !p || r.penyulang === p).sort((a, b) => natural(a.penyulang, b.penyulang) || ord(a.jenis) - ord(b.jenis) || (a.jenis === 'jtm_tiang' ? natural(a.nama, b.nama) : a.buat - b.buat));
+  return recs.filter(r => ulpRec(r) === u && (!p || r.penyulang === p)).sort((a, b) => natural(a.penyulang, b.penyulang) || ord(a.jenis) - ord(b.jenis) || (a.jenis === 'jtm_tiang' ? natural(a.nama, b.nama) : a.buat - b.buat));
 }
 const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.section, r.layer, r.lat, r.lon, r.kon.join(', '), /^\d{4}-\d\d-\d\d$/.test(r.tgl) ? {date: r.tgl} : r.tgl, r.kap, r.jur, r.merk, r.vendor, r.seri, r.ket];
-function namaFile(awal, ext, p = pilih) {
+function namaFile(awal, ext, label) {
   const d = new Date(), tgl = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-  return `${awal} ${p || 'semua penyulang'} ${tgl}.${ext}`;
+  return `${awal} ${label} ${tgl}.${ext}`;
 }
 async function makeFile(fmt, daftar, p, lapor = () => {}) {
   const nama = namaFile(fmt === 'zip' ? 'Foto aset' : fmt === 'xlsx' ? 'template-aset' : 'Aset JTM', fmt, p), judul = nama.slice(0, -fmt.length - 1);
@@ -614,52 +674,161 @@ function unduh(blob, nama) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 function renderExp() {
-  const ps = [...new Set(recs.map(r => r.penyulang))].sort(natural), b = untukEkspor();
+  pilihU = pilihUlpAda(pilihU);
+  const dalam = recs.filter(r => ulpRec(r) === pilihU), ps = unik(dalam.map(r => r.penyulang)), b = untukEkspor();
   if (pilih && !ps.includes(pilih)) pilih = '';
-  const dipilih = recs.filter(r => !pilih || r.penyulang === pilih), n = dipilih.length, nf = dipilih.reduce((s, r) => s + (r.foto?.length || 0), 0);
-  $('eB').innerHTML = `${recs.length ? `<h3>Data yang diekspor</h3><div class="g" style="--c:2"><button data-p="" class="${pilih ? '' : 'on'}">Semua (${recs.length})</button>${ps.map(p => `<button data-p="${esc(p)}" class="${p === pilih ? 'on' : ''}">${esc(p)} (${recs.filter(r => r.penyulang === p).length})</button>`).join('')}</div>` : '<p>Belum ada data untuk diekspor.</p>'}
+  const dipilih = dalam.filter(r => !pilih || r.penyulang === pilih), n = dipilih.length, nf = dipilih.reduce((s, r) => s + (r.foto?.length || 0), 0);
+  $('eB').innerHTML = `${recs.length ? `<h3>ULP <small>satu file untuk satu ULP</small></h3><div class="g" style="--c:2">${ulpAda().map(u => `<button data-u="${esc(u)}" class="${u === pilihU ? 'on' : ''}">${esc(u)} (${recs.filter(r => ulpRec(r) === u).length})</button>`).join('')}</div>
+  <h3>Penyulang</h3><div class="g" style="--c:2"><button data-p="" class="${pilih ? '' : 'on'}">Semua di ULP ini (${dalam.length})</button>${ps.map(p => `<button data-p="${esc(p)}" class="${p === pilih ? 'on' : ''}">${esc(p)} (${dalam.filter(r => r.penyulang === p).length})</button>`).join('')}</div>` : '<p>Belum ada data untuk diekspor.</p>'}
   <h3>Pilih format${nf ? ` <small>(${nf} foto)</small>` : ''}</h3><div class="g format" style="--c:3">${[['xlsx', 'excel', 'Excel', 'format template'], ['kmz', 'satelit', 'KMZ', 'Google Earth, ada foto'], ['gpx', 'rute', 'GPX', 'aplikasi GPS, tanpa foto']].map(([k, i, t, s]) => `<button class="go" data-a="${k}" ${n ? '' : 'disabled'}>${ikon(i)}<b>${t}</b><small>${s}</small></button>`).join('')}</div>
   <p><b>Buka file Excel dengan aplikasi Microsoft Excel.</b> Google Spreadsheet tidak menampilkan fotonya.</p>
   <p>${b ? `<span class="warn">${b} data belum diekspor ke Excel.</span> ` : ''}Data hanya tersimpan di HP ini. Export ke Excel setiap selesai kerja sebagai cadangan, karena hanya Excel yang bisa dimuat kembali.</p>
   ${nf ? `<h3>Letak foto di Excel</h3><div class="g" style="--c:2"><button data-sel="0" class="${cfg.fotoSel ? '' : 'on'}">Di atas sel<br><small>disarankan</small></button><button data-sel="1" class="${cfg.fotoSel ? 'on' : ''}">Di dalam sel<br><small>khusus Microsoft Excel</small></button></div><div class="chips"><button data-a="zip">Unduh semua foto asli (zip)</button></div>` : ''}
-  <h3>Muat data dari Excel</h3><p>Pilih file berformat template aset untuk melanjutkan penomoran tiang dan melihat titik lama di peta. Baris yang sudah ada dilewati. Foto di dalam Excel tidak ikut dimuat.</p><button data-a="muat">Pilih file Excel</button>`;
+  <h3>Muat data dari file</h3><p><b>Excel</b> template aset: penyulang mengikuti isi file. <b>KMZ</b> (Google Earth, GPS) dan <b>SWMZ</b> (SW Maps): titik masuk ke ${cfg.penyulang ? `<b>${esc(cfg.ulp)} · ${esc(cfg.penyulang)}</b>` : 'penyulang yang dipilih di Lokasi kerja'}. Foto di dalam file ikut dimuat. Titik yang sudah ada dilewati.</p><button data-a="muat">Pilih file (xlsx, kmz, swmz)</button>`;
 }
-const exported = (t, p) => { (p ? [p] : feeders()).forEach(x => cfg.ekspor[x] = t); saveCfg(); renderExp(); };
-$('exp').onclick = () => { renderExp(); $('dExp').showModal(); };
+const exported = (t, u, p) => { (p ? [p] : penyulangUlp(u)).forEach(x => cfg.ekspor[u + '|' + x] = t); saveCfg(); renderExp(); };
+$('exp').onclick = () => { pilihU = ''; renderExp(); $('dExp').showModal(); };
 $('eB').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return;
+  if ('u' in b.dataset) { pilihU = b.dataset.u; pilih = ''; return renderExp(); }
   if ('p' in b.dataset) { pilih = b.dataset.p; return renderExp(); }
   if ('sel' in b.dataset) { cfg.fotoSel = b.dataset.sel === '1'; saveCfg(); return renderExp(); }
   if (b.dataset.a === 'muat') return $('file').click();
-  const t = Date.now(), p = pilih;
-  if (await ekspor(b.dataset.a, recsFor(p), p, b) && b.dataset.a === 'xlsx') exported(t, p);
+  const t = Date.now(), u = pilihU, p = pilih;
+  if (await ekspor(b.dataset.a, recsFor(u, p), labelFile(u, p), b) && b.dataset.a === 'xlsx') exported(t, u, p);
 };
-async function importFile(file) {
-  const key = r => [r.penyulang, jenisOf(r.jenis).excel, r.nama, r.lat, r.lon].join('|'), have = new Set(recs.map(key)), add = [];
-  let skip = 0, bad = 0;
-  const num = s => s === '' || isNaN(s) ? s : +s;
-  for (const o of await readXlsx(file)) {
-    if (!Object.values(o).some(Boolean)) continue;
-    const lat = parseFloat(o.Latitude), lon = parseFloat(o.Longitude);
-    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !o['Jenis Aset']) { bad++; continue; }
-    const t = o['Tanggal Operasi'] || '';
-    const r = {id: crypto.randomUUID(), penyulang: o.Penyulang.replace(/^([A-Z]+)(\d+)$/, '$1.$2'), kode: o.Kode || '', nama: o.Nama || '', jenis: jenisDari(o['Jenis Aset'], o.Nama), section: num(o.Section || ''), layer: num(o.Layer || ''), lat: +lat.toFixed(7), lon: +lon.toFixed(7), acc: null,
-      kon: (o.Konstruksi || '').split(',').map(s => s.trim()).filter(Boolean), tgl: /^\d{5}(\.\d+)?$/.test(t) ? new Date((parseInt(t) - 25569) * 864e5).toISOString().slice(0, 10) : t, kap: num(o.Kapasitas || ''), jur: num(o['Jumlah Jurusan'] || ''), merk: o.Merk || '', vendor: o.Vendor || '', seri: o['Nomor Seri'] || '', ket: o.Keterangan || '', buat: Date.now() + add.length / 1000, ubah: Date.now()};
-    // Nama lama "GST03.01" disamakan dengan penyulang "GST.03"
-    const lama = r.penyulang.replace('.', '');
-    if (r.jenis === 'jtm_tiang' && r.nama.startsWith(lama + '.')) r.nama = r.penyulang + r.nama.slice(lama.length);
-    if (have.has(key(r))) { skip++; continue; }
-    have.add(key(r)); add.push(r);
+/* ---------- Muat data: Excel template, KMZ/KML, SWMZ (SW Maps), dengan fotonya ---------- */
+const num = s => s === '' || isNaN(s) ? s : +s;
+// Baris berformat template aset (dari Excel, atau KMZ buatan aplikasi ini)
+function dariBaris(o) {
+  const lat = parseFloat(o.Latitude), lon = parseFloat(o.Longitude);
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !o['Jenis Aset']) return null;
+  const t = String(o['Tanggal Operasi'] || '');
+  const r = {id: crypto.randomUUID(), penyulang: String(o.Penyulang).replace(/^([A-Z]+)(\d+)$/, '$1.$2'), kode: o.Kode || '', nama: o.Nama || '', jenis: jenisDari(o['Jenis Aset'], o.Nama || ''), section: num(o.Section || ''), layer: num(o.Layer || ''), lat: +lat.toFixed(7), lon: +lon.toFixed(7), acc: null,
+    kon: String(o.Konstruksi || '').split(',').map(s => s.trim()).filter(Boolean), tgl: /^\d{5}(\.\d+)?$/.test(t) ? new Date((parseInt(t) - 25569) * 864e5).toISOString().slice(0, 10) : t, kap: num(o.Kapasitas || ''), jur: num(o['Jumlah Jurusan'] || ''), merk: o.Merk || '', vendor: o.Vendor || '', seri: o['Nomor Seri'] || '', ket: o.Keterangan || '', foto: []};
+  r.ulp = cfg.ulp && penyulangUlp(cfg.ulp).includes(r.penyulang) ? cfg.ulp : ulpDari(r.penyulang, cfg.ulp || 'Gunungsitoli'); // NS.03 dll. masuk ke ULP yang sedang dipilih
+  const lama = r.penyulang.replace('.', ''); // nama lama "GST03.01" disamakan dengan penyulang "GST.03"
+  if (r.jenis === 'jtm_tiang' && r.nama.startsWith(lama + '.')) r.nama = r.penyulang + r.nama.slice(lama.length);
+  return r;
+}
+// Jenis aset ditebak dari kata pertama yang dikenali; bila tidak ada, dianggap tiang.
+const TEBAK = [[/\bfco\b[^\n]*\blat/i, 'jtm_fco_lat'], [/\bfco\b/i, 'jtm_fco_jar'], [/\blbs\s*-?\s*m(otori[sz]ed)?\b/i, 'jtm_lbsm'], [/\blbs\b/i, 'jtm_lbs'], [/\brec(loser)?\b/i, 'jtm_recloser'], [/\bds\b/i, 'jtm_ds'],
+  [/\b(la|arrester|penangkal petir)\b/i, 'jtm_penangkal_petir'], [/\bgsw\b/i, 'jtm_gsw'], [/\bfiohl\b/i, 'jtm_fiohl'], [/\bpmcb\b/i, 'jtm_pmcb'], [/\bgh\b|gardu hubung/i, 'jtm_gh'], [/\b(trafo|trf)\b/i, 'jtm_trafo'], [/\bgardu\b/i, 'jtm_gardu']];
+function tebakJenis(teks) {
+  let jenis = 'jtm_tiang', di = Infinity;
+  for (const [re, j] of TEBAK) { const m = teks.match(re); if (m && m.index < di) { di = m.index; jenis = j; } }
+  return jenis;
+}
+// Titik dari luar (KMZ, SWMZ): masuk ke ULP dan penyulang yang sedang dipilih. o: {lat, lon, nama, teks, petunjuk}
+function dariTitik(o) {
+  const lat = +o.lat, lon = +o.lon, nama = String(o.nama || '').trim(), teks = String(o.teks || '').replace(/\s+/g, ' ').trim();
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || (!lat && !lon)) return null;
+  const jenis = tebakJenis([o.petunjuk, nama, teks].filter(Boolean).join(' ')), angka = /^\d+$/.test(nama);
+  const kon = (`${nama} ${teks}`.toUpperCase().match(/\b[CB]\d{1,2}\b/g) || []).filter(k => KONSTRUKSI.includes(k)).slice(0, 2); // "C1 C1" = 2P
+  // "8.LBS Pendopo" menjadi "LBS Pendopo"; "37.C1 Gs204 Trafo Ompong" menjadi "Trafo Ompong" (konstruksi dan kode sudah dicatat terpisah)
+  const bersih = s => s.replace(/^\d+\s*[.)\-]\s*/, '').replace(/\b[CB]\d{1,2}\b/gi, k => KONSTRUKSI.includes(k.toUpperCase()) ? '' : k)
+    .replace(isGardu(jenis) ? /\b[a-z]{2}\s?\d{1,3}\b/i : /$^/, '').replace(/\s+/g, ' ').trim();
+  const kode = isGardu(jenis) ? formatKode((`${nama} ${teks}`.match(/\b[a-z]{2}\s?\d{1,3}\b/i) || [''])[0], true) : '';
+  const r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis, kode, nama: '', kon, kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: +lat.toFixed(7), lon: +lon.toFixed(7), acc: null};
+  if (jenis === 'jtm_tiang') r.ket = [angka ? '' : nama, teks].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' · '); // nomor tiang dibuat otomatis
+  else { const asal = angka || !nama ? teks || nama : nama; r.nama = bersih(asal).slice(0, 80); r.ket = teks && teks !== asal ? teks : ''; }
+  if (isGardu(jenis) && !r.nama) r.nama = r.kode;
+  return r;
+}
+// SW Maps: titik foto (photos + points) dan fitur titik (features + points + atribut)
+async function dariSwmz(z) {
+  const nm = z.names.find(n => /\.swm2?$/i.test(n)); if (!nm) throw Error('Proyek SW Maps tidak ditemukan di file ini.');
+  const db = bacaSqlite(await z.bytes(nm)), pts = db.points || [], out = [];
+  const berkas = p => { const b = String(p || '').split(/[\\/]/).pop(); return b ? z.names.find(n => n.split('/').pop() === b) : null; };
+  const isi = (o, ...ks) => { for (const k of ks) if (o?.[k] != null && o[k] !== '') return o[k]; return ''; };
+  for (const ft of db.photos || []) {
+    const p = pts.find(x => x.fid === ft.uuid); if (!p) continue;
+    out.push({o: {lat: p.lat, lon: p.lon, teks: ft.remarks}, foto: [berkas(ft.photo_path)].filter(Boolean), t: p.time || 0});
   }
-  if (add.length) await dbDo(s => { add.forEach(r => s.put(r)); });
-  recs.push(...add); refresh();
-  if (map && add.length) map.fitBounds(add.map(r => [r.lat, r.lon]), {padding: [30, 30], maxZoom: 18});
-  return {add: add.length, skip, bad};
+  const lapisan = db.feature_layers || [], medan = db.attribute_fields || [], nilai = db.attribute_values || [];
+  for (const ft of db.features || []) {
+    const titik = pts.filter(x => x.fid === ft.uuid); if (titik.length !== 1) continue; // garis dan area dilewati
+    const lid = isi(ft, 'layer_id', 'layer'), l = lapisan.find(x => [x.uuid, x.id, x.layer_id, x.name].includes(lid)) || {};
+    const foto = [], teks = [String(isi(ft, 'remarks'))];
+    for (const v of nilai.filter(v => isi(v, 'item_id', 'fid', 'feature_id') === ft.uuid)) {
+      const fid = isi(v, 'field_id', 'field'), m = medan.find(a => [a.uuid, a.id, a.field_id, a.field_name].includes(fid)) || {}, val = String(isi(v, 'value'));
+      if (!val) continue;
+      if (/photo|image|foto/i.test(isi(m, 'field_type', 'type')) || /\.(jpe?g|png)$/i.test(val)) foto.push(...val.split(/[;,|]/).map(berkas).filter(Boolean));
+      else teks.push(`${isi(m, 'field_name', 'name') || 'Isian'}: ${val}`);
+    }
+    out.push({o: {lat: titik[0].lat, lon: titik[0].lon, nama: isi(ft, 'name'), teks: teks.filter(Boolean).join('; '), petunjuk: isi(l, 'name')}, foto, t: titik[0].time || 0});
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+// KMZ/KML: titik (Point) beserta foto yang dirujuk di deskripsinya
+async function dariKml(doc, z) {
+  const tags = (n, t) => [...n.getElementsByTagNameNS('*', t)], anak = (n, t) => [...n.children].find(c => c.localName === t)?.textContent.trim() || '';
+  const out = [];
+  for (const pm of tags(doc, 'Placemark')) {
+    const pt = tags(pm, 'Point')[0]; if (!pt) continue;
+    const [lon, lat] = (tags(pt, 'coordinates')[0]?.textContent || '').trim().split(',').map(Number);
+    const data = Object.fromEntries([...tags(pm, 'Data').map(d => [d.getAttribute('name'), tags(d, 'value')[0]?.textContent ?? '']), ...tags(pm, 'SimpleData').map(d => [d.getAttribute('name'), d.textContent])]);
+    const html = new DOMParser().parseFromString(anak(pm, 'description'), 'text/html');
+    const foto = z ? [...html.querySelectorAll('img')].map(i => { const s = decodeURIComponent(i.getAttribute('src') || ''); return z.names.find(n => n === s || n.split('/').pop() === s.split('/').pop()); }).filter(Boolean) : [];
+    html.querySelectorAll('br,p,tr,div').forEach(e => e.append(' '));
+    const folder = []; for (let p = pm.parentElement; p; p = p.parentElement) if (p.localName === 'Folder') folder.push(anak(p, 'name'));
+    out.push(data['Jenis Aset'] && data.Penyulang ? {baris: {...data, Latitude: data.Latitude || lat, Longitude: data.Longitude || lon}, foto}
+      : {o: {lat, lon, nama: anak(pm, 'name'), teks: html.body.textContent, petunjuk: folder.join(' ')}, foto});
+  }
+  return out;
+}
+async function importFile(file, lapor = () => {}) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  let daftar, z = null;
+  if (ext === 'xlsx') daftar = (await readXlsx(file)).filter(o => Object.entries(o).some(([k, v]) => k !== '__foto' && v)).map(o => ({baris: o, foto: o.__foto}));
+  else if (ext === 'kml') daftar = await dariKml(new DOMParser().parseFromString(await file.text(), 'application/xml'));
+  else if (['kmz', 'swmz', 'zip'].includes(ext)) {
+    z = await bukaZip(file);
+    const kml = z.names.find(n => /\.kml$/i.test(n));
+    daftar = z.names.some(n => /\.swm2?$/i.test(n)) ? await dariSwmz(z) : kml ? await dariKml(await z.xml(kml), z) : null;
+    if (!daftar) throw Error('Isi file tidak dikenali.');
+  } else throw Error('Pilih file .xlsx, .kmz, atau .swmz.');
+  if (daftar.some(d => d.o) && !cfg.penyulang) throw Error('Pilih ULP dan penyulang dulu di Lokasi kerja, lalu muat lagi.');
+  const kunci = r => [r.penyulang, jenisOf(r.jenis).excel, r.nama, r.lat, r.lon].join('|');
+  const kunciTitik = r => [ulpRec(r), r.penyulang, r.jenis, r.lat.toFixed(6), r.lon.toFixed(6)].join('|');
+  const ada = new Set(recs.map(kunci)), adaTitik = new Set(recs.map(kunciTitik)), add = [], nomor = {};
+  let skip = 0, bad = 0, nf = 0;
+  for (const d of daftar) {
+    const r = d.baris ? dariBaris(d.baris) : dariTitik(d.o);
+    if (!r) { bad++; continue; }
+    if (d.baris ? ada.has(kunci(r)) : adaTitik.has(kunciTitik(r))) { skip++; continue; }
+    if (!d.baris && r.jenis === 'jtm_tiang') { // nomor tiang melanjutkan urutan penyulang di ULP ini
+      const p = r.penyulang; nomor[p] ??= parseInt(nextName(p, r.ulp).slice(p.length + 1));
+      r.nama = `${p}.${String(nomor[p]++).padStart(2, '0')}`;
+    }
+    ada.add(kunci(r)); adaTitik.add(kunciTitik(r)); r.buat = Date.now() + add.length / 1000; r.ubah = Date.now();
+    add.push([r, (d.foto || []).slice(0, MAX_FOTO)]); nf += r.fotoN = Math.min(MAX_FOTO, d.foto?.length || 0);
+  }
+  let i = 0;
+  for (const [r, foto] of add) {
+    for (const f of foto) {
+      lapor(++i, nf);
+      try {
+        const data = typeof f === 'string' ? await z.bytes(f) : f;
+        const {blob} = await kecilkan(new Blob([data]), SISI_SIMPAN, MUTU_SIMPAN), fid = crypto.randomUUID();
+        await dbDo(s => s.put({id: fid, blob, t: Date.now()}), 'foto'); r.foto.push(fid);
+      } catch { /* foto rusak dilewati */ }
+    }
+    delete r.fotoN;
+  }
+  const baru = add.map(([r]) => r);
+  if (baru.length) await dbDo(s => { baru.forEach(r => s.put(r)); });
+  recs.push(...baru); refresh();
+  if (map && baru.length) map.fitBounds(baru.map(r => [r.lat, r.lon]), {padding: [30, 30], maxZoom: 18});
+  return {add: baru.length, skip, bad, foto: baru.reduce((s, r) => s + r.foto.length, 0)};
 }
 $('file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  try { const r = await importFile(file); toast(`${r.add} data dimuat` + (r.skip ? `, ${r.skip} sudah ada` : '') + (r.bad ? `, ${r.bad} baris tanpa koordinat atau jenis dilewati` : '') + '.'); }
-  catch (x) { toast('File tidak bisa dibaca. ' + x.message); }
+  toast('Membaca file…');
+  try {
+    const r = await importFile(file, (i, n) => toast(`Memuat foto ${i} dari ${n}…`));
+    toast(`${r.add} data dimuat` + (r.foto ? ` dengan ${r.foto} foto` : '') + (r.skip ? `, ${r.skip} sudah ada` : '') + (r.bad ? `, ${r.bad} tanpa koordinat dilewati` : '') + '.');
+  } catch (x) { toast('File tidak bisa dibaca. ' + (x?.message || '')); }
 };
 
 /* ---------- Pasang sebagai aplikasi ---------- */
@@ -715,6 +884,7 @@ function refresh() { renderCtx(); drawMarks(); if ($('dData').open) renderData()
   bersihkanFoto(draf?.f).catch(() => {});
   refresh(); aturKamera(); mintaIzin();
   if (map && recs.length) { const mine = recs.filter(r => r.penyulang === cfg.penyulang); map.fitBounds((mine.length ? mine : recs).map(r => [r.lat, r.lon]), {padding: [30, 30], maxZoom: 18}); }
+  cekHari();
   const buka = new URLSearchParams(location.search).get('buka');
   if (draf) { bukaDraf(draf); toast('Isian yang belum disimpan dibuka lagi.'); }
   else if (!cfg.penyulang) openCtx();

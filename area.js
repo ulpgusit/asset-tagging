@@ -53,11 +53,12 @@ async function muatContoh() {
   const i = $('i_nama'); if (f === form && i && form.jenis !== 'jtm_tiang' && !isGardu(form.jenis)) i.placeholder = contohNama();
 }
 
-/* Saran nama FCO: "FCO HAR" + nama area */
+/* Saran nama untuk semua jenis kecuali tiang, trafo, dan gardu: jenis + nama area, misalnya "LBS DAHANA". Tetap bisa diubah. */
 const SARAN = {jtm_fco_jar: 'FCO HAR', jtm_fco_lat: 'FCO LATERAL'};
 async function saranNama() {
-  const form = f, awal = SARAN[form?.jenis];
-  if (!awal || (form.nama && !form.namaAuto)) return;
+  const form = f, j = form?.jenis;
+  if (!j || j === 'jtm_tiang' || isGardu(j) || (form.nama && !form.namaAuto)) return;
+  const awal = (SARAN[j] || jenisOf(j).nama).toUpperCase();
   const pasang = nama => {
     form.nama = nama; form.namaAuto = true;
     const i = $('i_nama'); if (i) i.value = nama;
@@ -65,5 +66,5 @@ async function saranNama() {
   };
   pasang(awal);
   const area = await cariArea({lat: form.lat, lon: form.lon});
-  if (area && f === form && form.namaAuto && SARAN[form.jenis] === awal) pasang(`${awal} ${area.toUpperCase()}`);
+  if (area && f === form && form.namaAuto && form.jenis === j) pasang(`${awal} ${area.toUpperCase()}`);
 }

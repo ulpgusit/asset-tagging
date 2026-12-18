@@ -1,7 +1,7 @@
 // Menyimpan aplikasi dan peta yang pernah dibuka supaya bisa dipakai tanpa sinyal.
-const APP = 'app-v16', TILES = 'peta-v1', MAX_TILES = 4000;
+const APP = 'app-v20', TILES = 'peta-v1', MAX_TILES = 4000;
 const LEAFLET = ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
-const SHELL = ['./', 'index.html', 'app.js', 'foto.js', 'area.js', 'ekspor.js', 'xlsx.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const SHELL = ['./', 'index.html', 'app.js', 'foto.js', 'area.js', 'ekspor.js', 'xlsx.js', 'sqlite.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(APP).then(c => c.addAll([...SHELL.map(u => new Request(u, {cache: 'reload'})), ...LEAFLET]))); });
 self.addEventListener('activate', e => e.waitUntil((async () => {

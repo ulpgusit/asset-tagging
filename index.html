@@ -31,6 +31,7 @@ header{background:var(--ink);color:#fff;display:flex;gap:8px;align-items:center;
 header button{background:transparent;border-color:#4a5362;color:#fff}
 #ctx{flex:1;text-align:left;line-height:1.2;padding:6px 12px}
 #ctx b{display:block;font-size:20px}
+#ctx b small{font-size:14px;font-weight:600;color:#c9d0db}
 #ctx span{font-size:14px;color:#c9d0db}
 #gps{font-weight:700;white-space:nowrap}
 #gps.good{background:#1b7f3b;border-color:#1b7f3b}
@@ -68,7 +69,9 @@ footer{display:grid;gap:8px;padding:8px 10px calc(6px + env(safe-area-inset-bott
 #konpad .ik{width:18px;height:18px;stroke-width:3}
 footer{position:relative}
 #konB{position:absolute;left:0;right:0;bottom:100%;z-index:3;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 10px;background:#fff;border-top:1px solid var(--line);box-shadow:0 -3px 8px #0003}
-.trafo{grid-column:span 2}
+.trafo{grid-column:span 2;display:flex;align-items:center;justify-content:center;gap:6px}
+#lain,#lainpick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.g .plus{font-size:24px;font-weight:700}
 .kedip{background:var(--go);border-color:var(--ink);animation:kedip .9s step-end infinite}
 @keyframes kedip{50%{background:var(--ink);color:#fff}}
 .aksi{display:grid;grid-template-columns:1fr 1.3fr 1.5fr;gap:8px}
@@ -93,7 +96,8 @@ button.dark{background:var(--ink);border-color:var(--ink);color:#fff}
 #video,#videoForm{display:block;width:100%;height:100%;object-fit:cover}
 .kamMati{display:none;position:absolute;inset:0;place-content:center;color:#fff;font-size:14px;padding:8px}
 .mati .kamMati{display:grid}
-#kamForm{position:relative;flex:none;width:78px;height:104px;padding:0;border:0;background:#14181f;overflow:hidden}
+#kamForm{position:relative;flex:none;align-self:center;width:96px;height:128px;margin-top:8px;padding:0;border:0;border-radius:10px;background:#14181f;overflow:hidden}
+@media(max-height:700px){#kamForm:not(.besar){width:78px;height:104px}}
 #kamForm .kamMati{font-size:13px;padding:4px}
 #kamForm.besar{position:absolute;left:0;right:0;top:0;bottom:calc(85px + env(safe-area-inset-bottom));width:auto;height:auto;border-radius:0;z-index:3}
 #kamForm.besar video{object-fit:contain}
@@ -133,6 +137,7 @@ label{display:block;margin:14px 0 6px;font-weight:600}
 .jenis button{min-height:60px;font-size:14px;line-height:1.2}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips button{min-height:44px;font-size:15px}
+.pisah{flex-basis:100%;height:0}
 .pos{display:flex;align-items:center;gap:8px;background:var(--fill);border-radius:10px;padding:8px 8px 8px 12px;margin-top:12px}
 .pos div{flex:1;font-variant-numeric:tabular-nums}
 .warn{color:#8a4b00;font-weight:600}
@@ -162,7 +167,7 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 </head>
 <body>
 <header>
-  <button id="ctx" aria-label="Ganti penyulang, section, dan layer"><b id="ctxP"></b><span id="ctxS"></span></button>
+  <button id="ctx" aria-label="Ganti ULP, penyulang, section, dan layer"><b id="ctxP"></b><span id="ctxS"></span></button>
   <button id="gps">Cari GPS…</button>
 </header>
 <main>
@@ -180,13 +185,13 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
   <div class="live"><div>Latitude <b data-live="lat">–</b></div><div>Longitude <b data-live="lon">–</b></div></div>
   <div class="kongrid" id="konpad"></div>
   <div class="aksi" id="aksi">
-    <button id="lain">Aset lain</button>
+    <button id="lain" data-ikon="lain">Aset lain</button>
     <button id="mark" class="dark">Simpan<br><span data-kon></span><small class="tanpa">(tanpa foto)</small></button>
     <button id="kamera" class="go"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg><span>Foto<br><span data-kon></span></span></button>
   </div>
   <div class="aksi" id="aksiPick" hidden>
     <button id="nopick">Batal</button>
-    <button id="lainpick">Aset lain</button>
+    <button id="lainpick" data-ikon="lain">Aset lain</button>
     <button id="usepick" class="go">Simpan <span data-kon></span><small class="tanpa">(tanpa foto)</small></button>
   </div>
   <div id="akhir"><span id="akhirTeks" role="status"></span><button id="akhirHapus">Hapus</button><button id="akhirUbah">Ubah</button></div>
@@ -194,16 +199,17 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 
 <input id="inCepat" type="file" accept="image/*" capture="environment" hidden>
 
-<dialog id="dForm" aria-labelledby="fT"><div class="dh"><h2 id="fT"></h2><button data-close>Tutup</button></div><div class="db" id="fB"></div><div class="df"><button id="fDel" class="bad">Hapus</button><button id="kamForm" aria-label="Besarkan atau kecilkan kamera"><video id="videoForm" playsinline muted></video><span class="kamMati">Ketuk: kamera</span></button><button id="fSave" class="dark">Simpan<small class="tanpa" id="fTanpa">(tanpa foto)</small></button><button id="fFoto" class="go"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 4 7.500 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>Foto</button></div><input id="inForm" type="file" accept="image/*" capture="environment" hidden></dialog>
+<dialog id="dForm" aria-labelledby="fT"><div class="dh"><h2 id="fT"></h2><button data-close>Tutup</button></div><button id="kamForm" aria-label="Besarkan atau kecilkan kamera"><video id="videoForm" playsinline muted></video><span class="kamMati">Ketuk: kamera</span></button><div class="db" id="fB"></div><div class="df"><button id="fDel" class="bad">Hapus</button><button id="fSave" class="dark">Simpan<small class="tanpa" id="fTanpa">(tanpa foto)</small></button><button id="fFoto" class="go"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 4 7.500 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4H9Zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9Zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>Foto</button></div><input id="inForm" type="file" accept="image/*" capture="environment" hidden></dialog>
 <dialog id="dFoto" aria-label="Foto aset"><div class="db"><img id="fotoBesar" alt="Foto aset"></div><div class="df"><button id="fotoHapus" class="bad">Hapus foto</button><button data-close>Tutup</button></div></dialog>
-<dialog id="dCtx" aria-labelledby="cT"><div class="dh"><h2 id="cT">Lokasi kerja</h2><button data-close>Selesai</button></div><div class="db" id="cB"></div></dialog>
+<dialog id="dCtx" aria-labelledby="cT"><div class="dh"><h2 id="cT">Lokasi kerja</h2><button id="cSelesai">Selesai</button></div><div class="db" id="cB"></div></dialog>
 <dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><p id="dS"></p><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
-<dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" accept=".xlsx" hidden></dialog>
+<dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" hidden></dialog>
 <dialog id="dBagi" aria-labelledby="gT"><div class="dh"><h2 id="gT">Export selesai</h2></div><div class="db" id="gB"></div><div class="df"><button data-close>Tutup</button><button id="gKirim" class="go"></button></div></dialog>
 <div id="toast" popover="manual" role="status"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="xlsx.js"></script>
+<script src="sqlite.js"></script>
 <script src="foto.js"></script>
 <script src="area.js"></script>
 <script src="ekspor.js"></script>

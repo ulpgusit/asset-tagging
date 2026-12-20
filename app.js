@@ -8,7 +8,7 @@ const ULP = {
 };
 const KONSTRUKSI = ['C1','C2','C4','C5','C7','C8','C9','C11','B1','B2','B4','B5','B7','B8','B9','B11'];
 const KAPASITAS = [16,25,50,100,160,200,250,315,400];
-const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3,4];
+const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3]; // jurusan lebih dari 3 lewat tombol +
 // kode, nama, singkatan di peta, warna, kode di Excel (bila berbeda). Urutan ini dipakai di "Aset lain".
 const JENIS = [
   ['jtm_tiang','Tiang','T','#14181f'],
@@ -52,6 +52,7 @@ const IKON = {
   jtm_tiang: '<path d="M12 3v18M5 7h14M8 7l4 4 4-4M8 21h8"/>',
   jtm_gardu: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M13 6l-3.500 6h5L11 18"/>',
   dua: '<path d="M7 3v18M17 3v18M3 7h18M7 11h10M4 21h6M14 21h6"/>',
+  satu: '<path d="M12 3v18M5 7h14M8 11h8M9 21h6"/>',
   jtm_fco_jar: '<path d="M12 2v3M12 19v3M10 5h4M10 19h4"/><rect x="9.500" y="6" width="5" height="12" rx="1.500" transform="rotate(18 12 12)"/>',
   jtm_fco_lat: '<path d="M9 2v3M9 19v3M7 5h4M7 19h4M14 15h7M18 12l3 3-3 3"/><rect x="6.500" y="6" width="5" height="12" rx="1.500" transform="rotate(18 9 12)"/>',
   jtm_lbs: '<path d="M2 16h5M17 16h5M7 16l9-7"/><circle cx="7" cy="16" r="1.500"/><circle cx="17" cy="16" r="1.500"/>',
@@ -180,8 +181,18 @@ function initMap() {
   marks = L.layerGroup().addTo(map); labels = L.layerGroup().addTo(map);
   setBase(); map.on('moveend', () => { drawLabels(); if (memilih) tampilArea(); }); map.on('move', () => memilih && showLive()); map.on('dragstart', () => ikut = false);
   const far = () => $('map').classList.toggle('far', map.getZoom() < 17); map.on('zoomend', far); far();
+  // Tinggi peta berubah saat panel bawah berganti (Tandai di peta, baris B, tiang bersama). Tanpa ini Leaflet
+  // masih memakai ukuran lama, sehingga titik tengah peta bergeser dari tanda silang.
+  new ResizeObserver(() => map.invalidateSize({pan: false})).observe($('map'));
   $('base').onclick = () => { cfg.base = BERIKUT[cfg.base] || 'osm'; saveCfg(); setBase(); };
   $('loc').onclick = () => pos ? (ikut = true, center()) : toast(gpsErr || 'Sedang mencari sinyal GPS…');
+}
+// Koordinat tepat di bawah tanda silang, diukur dari letak silang di layar (bukan titik tengah menurut Leaflet)
+function titikSilang() {
+  map.invalidateSize({pan: false});
+  const m = $('map').getBoundingClientRect(), s = $('cross').getBoundingClientRect();
+  if (!s.width) return map.getCenter();
+  return map.containerPointToLatLng([s.left + s.width / 2 - m.left, s.top + s.height / 2 - m.top]);
 }
 // Tombol peta berganti urut: Peta jalan → Satelit → Hybrid → Peta jalan. Tulisan tombol = tampilan berikutnya.
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
@@ -327,7 +338,7 @@ function renderForm() {
   ${!j ? '' : `
   ${gd ? `<h3>Kategori gardu</h3>${pilihan('kat', KATEGORI_GARDU.map(k => [k, 'Gardu ' + k]), f.kat || KATEGORI_GARDU[0], 3)}<h3>Kode gardu</h3>${pilihan('tk', [['0', 'Sudah ada kode'], ['1', 'Tanpa kode']], tk ? '1' : '0', 2)}` : ''}
   ${tk ? text('nama', 'Nama sementara <small>otomatis, boleh diubah</small>') + `<h3>Status</h3>${pilihan('aktif', [['1', 'Sudah aktif'], ['0', 'Belum aktif']], f.aktif ? '1' : '0', 2)}` : ''}
-  ${gardu && !tk ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') : ''}${gardu ? `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
+  ${gardu && !tk ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') : ''}${gardu ? `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g ikonTeks" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">${ikon('satu')}1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', Array.from({length: Math.max(JURUSAN.length, +f.jur || 0, f.jurMax || 0)}, (_, i) => i + 1), f.jur, 4).replace(/<\/div>$/, '<button data-k="tambahJ" class="plus" aria-label="Tambah pilihan jurusan">+</button></div>')}` : ''}
   ${tk ? '<h3>Informasi tambahan</h3>' + text('vendor', 'Vendor') + text('petunjuk', 'Petunjuk lokasi <small>terisi dari alamat GPS, tambahkan patokan</small>', 'placeholder="contoh: depan gereja, sebelah kios"') + text('lvc', 'Nomor seri LVC', 'autocapitalize="characters"') + text('ket', 'Keterangan tambahan') : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
   ${kon}
@@ -385,12 +396,26 @@ $('fB').addEventListener('click', e => {
     f.penyulang = v;
   }
   else if (k === 'tambahS') f.section = tambahSection(f.section);
+  else if (k === 'tambahJ') f.jur = f.jurMax = Math.max(JURUSAN.length, +f.jur || 0, f.jurMax || 0) + 1;
   else if (['section', 'layer'].includes(k)) f[k] = +v;
   else if (['kap', 'jur'].includes(k)) f[k] = String(f[k]) === v ? '' : +v; // ketuk lagi untuk mengosongkan
   else { f[k] = v; if (k === 'nama') f.namaAuto = false; }
   f.err = ''; renderForm();
   if (k === 'jenis' || k === 'gps') { saranNama(); muatContoh(); }
+  if (k === 'jenis') ajakGulir();
 });
+// Setelah jenis aset dipilih: panah berkedip menandakan masih ada isian di bawah. Hilang saat digulir atau diketuk.
+function ajakGulir() {
+  const db = $('fB'), p = $('gulirBawah');
+  const sisa = () => db.scrollHeight - db.clientHeight - db.scrollTop;
+  if (sisa() < 40) return p.hidden = true;
+  p.style.bottom = $('dForm').querySelector('.df').offsetHeight + 10 + 'px';
+  p.hidden = false;
+  const awal = db.scrollTop;
+  db.onscroll = () => { if (Math.abs(db.scrollTop - awal) > 60 || sisa() < 40) { p.hidden = true; db.onscroll = null; } };
+}
+$('gulirBawah').onclick = () => { const db = $('fB'); db.scrollBy({top: db.clientHeight * .7, behavior: 'smooth'}); $('gulirBawah').hidden = true; };
+$('dForm').addEventListener('close', () => $('gulirBawah').hidden = true);
 $('fB').addEventListener('input', e => {
   const k = e.target.dataset.i; if (!k) return;
   if (k === 'kode') { const x = formatKode(e.target.value); if (x !== e.target.value) e.target.value = x; }
@@ -414,7 +439,7 @@ function isianBenar() {
 }
 async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   foto?.catch(() => {});
-  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, pindah: __, penyulangAsal: ___, kodeLama, namaDulu, ...r} = f;
+  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, pindah: __, penyulangAsal: ___, kodeLama, namaDulu, jurMax, ...r} = f;
   // Sisa isian dari jenis lain tidak ikut tersimpan.
   if (!isGardu(r.jenis) && !editing) r.kode = r.kap = '';
   if (r.jenis !== 'jtm_gardu') for (const k of ['kat', 'tanpaKode', 'aktif', 'petunjuk', 'lvc']) delete r[k];
@@ -479,7 +504,7 @@ let cepat = {kon: [KON_AWAL], dua: false}, memilih = false, terakhir = '', kunci
 
 // Titik yang akan disimpan: tengah peta saat memilih di peta, selain itu GPS terbaru.
 function titik() {
-  if (memilih) { const c = map.getCenter(); return {lat: +c.lat.toFixed(7), lon: +c.lng.toFixed(7), acc: null}; }
+  if (memilih) { const c = titikSilang(); return {lat: +c.lat.toFixed(7), lon: +c.lng.toFixed(7), acc: null}; }
   return gpsFresh() ? {lat: +pos.lat.toFixed(7), lon: +pos.lon.toFixed(7), acc: pos.acc} : null;
 }
 function showLive() {
@@ -557,9 +582,8 @@ async function lampirkan(id, blob) {
 const anggota = r => r?.grup ? recs.filter(x => x.grup === r.grup) : r ? [r] : [];
 function salinBersama(r) {
   const ls = (cfg.bersama || []).filter(b => b.p !== r.penyulang || b.u !== ulpRec(r));
-  if (r.jenis !== 'jtm_tiang') return [];
-  r.dari ??= dariOtomatis(r); // sambung dari tiang sebelumnya (untuk garis di Peta aset)
-  if (!ls.length) return [];
+  r.dari ??= dariOtomatis(r); // sambung dari titik sebelumnya (untuk garis di Peta aset), semua jenis aset
+  if (r.jenis !== 'jtm_tiang' || !ls.length) return [];
   r.grup = crypto.randomUUID();
   return ls.map(b => { const x = {...r, id: crypto.randomUUID(), ulp: b.u, penyulang: b.p, section: b.s, layer: b.l, nama: nextName(b.p, b.u), kon: [...r.kon], foto: [...r.foto]}; x.dari = dariOtomatis(x); return x; });
 }
@@ -842,7 +866,8 @@ let wajibPilih = false;
 const hariIni = () => new Date().toLocaleDateString('sv');
 function cekHari() {
   if (wajibPilih || cfg.hari === hariIni()) return;
-  wajibPilih = true; cfg.penyulang = ''; cfg.bersama = []; saveCfg(); // tiang bersama kemarin tidak terbawa
+  // Tiang bersama kemarin tidak terbawa. Pilihan section kembali 1-9 (section yang sedang dipakai di atas 9 tetap tampil).
+  wajibPilih = true; cfg.penyulang = ''; cfg.bersama = []; cfg.sectionMax = 0; saveCfg();
   if (memilih) picking(false);
   openCtx(); drawMarks(); aturKamera();
 }
@@ -1006,17 +1031,16 @@ function recsFor(u, p) {
 const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.section, r.layer, r.lat, r.lon, r.kon.join(', '), /^\d{4}-\d\d-\d\d$/.test(r.tgl) ? {date: r.tgl} : r.tgl, r.kap, r.jur, r.merk, r.vendor, r.seri, ketLengkap(r)];
 /* Keterangan gardu di Excel/KMZ berpola tetap supaya bisa disaring dan dimuat kembali:
    "Gardu Sisip · TANPA KODE · Belum aktif · Petunjuk: … · LVC: … · keterangan lain" (Gardu Eksisting tidak ditulis) */
-const ketLengkap = r => r.jenis === 'jtm_tiang' ? [ketSambung(r), r.ket].filter(Boolean).join(' · ') : r.jenis !== 'jtm_gardu' ? r.ket : [r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
+const ketLengkap = r => r.jenis !== 'jtm_gardu' ? [ketSambung(r), r.ket].filter(Boolean).join(' · ') : [ketSambung(r),r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
   r.petunjuk && 'Petunjuk: ' + r.petunjuk, r.lvc && 'LVC: ' + r.lvc, r.ket].filter(Boolean).join(' · ');
 function uraiKet(r) {
-  if (r.jenis === 'jtm_tiang') { // "Sambung dari FK.03.12" atau "Awal jaringan": dicocokkan ke tiangnya setelah semua baris dimuat
+  { // "Sambung dari FK.03.12" atau "Awal jaringan" (semua jenis): dicocokkan ke titiknya setelah semua baris dimuat
     const sisa = [];
     for (const b of String(r.ket || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
       const m = b.match(/^Sambung dari\s+(.+)$/i);
       if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) r.dari = ''; else sisa.push(b);
     }
     r.ket = sisa.join(' · ');
-    return r;
   }
   if (r.jenis !== 'jtm_gardu') return r;
   const sisa = [];
@@ -1295,7 +1319,7 @@ async function importFile(file, lapor = () => {}) {
   const baru = add.map(([r]) => r);
   recs.push(...baru);
   for (const r of baru) if (r.dariNama !== undefined) { // sambungan cabang dari Excel
-    const a = recs.find(x => x.jenis === 'jtm_tiang' && x.penyulang === r.penyulang && ulpRec(x) === ulpRec(r) && x.nama === r.dariNama);
+    const a = recs.find(x => x.penyulang === r.penyulang && ulpRec(x) === ulpRec(r) && namaTitik(x) === r.dariNama);
     if (a && a !== r) r.dari = a.id; else r.ket = ['Sambung dari ' + r.dariNama, r.ket].filter(Boolean).join(' · ');
     delete r.dariNama;
   }

@@ -2,49 +2,82 @@
 /* Halaman Peta aset: titik dan garis jaringan per penyulang, dengan ekspor Excel, KMZ (dengan garis), dan PDF.
    Dimuat sesudah app.js dan memakai data serta fungsi di sana (recs, meter, ulpRec, ekspor, dll.). */
 
-/* ---------- Sambungan antar tiang ----------
-   r.dari = id tiang asal di penyulang yang sama. '' = awal jaringan (tidak tersambung).
-   Tidak ada (data lama atau dari file) = otomatis: tiang bernomor sebelumnya bila jaraknya wajar. */
-const JARAK_SAMBUNG = 400;   // meter; batas sambungan otomatis menurut nomor tiang
-const JARAK_OTOMATIS = 300;  // meter; batas tiang asal untuk tiang yang baru dicatat
+/* ---------- Sambungan jaringan ----------
+   Semua aset (tiang, gardu, FCO, LBS, GH, GI, …) adalah titik jaringan. r.dari = id titik asal di penyulang yang sama;
+   '' = awal jaringan. Tidak ada (data lama atau dari file) = ditebak:
+   - tiang: tiang bernomor sebelumnya bila jaraknya wajar;
+   - aset lain: tiang terdekat (biasanya tiang tempat aset itu terpasang).
+   Tiang berkonstruksi C4 saja adalah ujung kabel (awal atau akhir): hanya punya satu sambungan.
+   Aset yang terpasang di tiang yang sama (berjarak ≤ 5 m) tidak dihitung sebagai sambungan. */
+const JARAK_SAMBUNG = 400;   // meter; batas tebakan menurut nomor tiang
+const JARAK_OTOMATIS = 300;  // meter; batas titik asal untuk aset yang baru dicatat
+const JARAK_ASET = 100;      // meter; batas tebakan tiang tempat aset lain terpasang
+const SATU_TIANG = 5;        // meter; aset sejauh ini dianggap di tiang yang sama
 const WARNA_P = ['#e6194b', '#1f6fd1', '#2ca02c', '#ff7f0e', '#9467bd', '#00a6b8', '#8c564b', '#e377c2', '#7f7f00', '#000075', '#469990', '#d62728'];
+const ujungC4 = t => t.jenis === 'jtm_tiang' && t.kon?.length > 0 && t.kon.every(k => k === 'C4');
+const namaTitik = r => r.nama || r.kode || jenisOf(r.jenis).nama;
+const satuPenyulang = r => recs.filter(x => x.penyulang === r.penyulang && ulpRec(x) === ulpRec(r));
 
-// Tiang asal untuk tiang baru: tiang terakhir yang dicatat di penyulang itu bila dekat, selain itu tiang terdekat.
+// Graf satu penyulang: induk tiap titik dan daftar ruas [[asal, tujuan], …]
+function grafPenyulang(rs) {
+  const byId = new Map(rs.map(t => [t.id, t])), induk = new Map(), deg = new Map();
+  const tambah = (a, b) => { induk.set(b, a); if (meter(a, b) > SATU_TIANG) [a, b].forEach(x => deg.set(x, (deg.get(x) || 0) + 1)); };
+  // C4 yang sudah punya satu sambungan (termasuk aset lain di tiang itu) sudah penuh
+  const penuh = x => ujungC4(x) && (deg.get(x) || 0) >= 1;
+  for (const t of rs) { const a = t.dari && byId.get(t.dari); if (a && a !== t) tambah(a, t); }
+  const tiang = rs.filter(t => t.jenis === 'jtm_tiang').sort((a, b) => natural(a.nama, b.nama));
+  tiang.forEach((t, i) => {
+    if (induk.has(t) || t.dari === '') return;
+    const s = tiang[i - 1];
+    if (s && meter(s, t) <= JARAK_SAMBUNG && !penuh(s) && !penuh(t)) tambah(s, t);
+  });
+  for (const t of rs) {
+    if (t.jenis === 'jtm_tiang' || induk.has(t) || t.dari === '') continue;
+    let dekat = null, d0 = JARAK_ASET;
+    for (const s of tiang) { const d = meter(s, t); if (d < d0) { d0 = d; dekat = s; } }
+    if (dekat) tambah(dekat, t);
+  }
+  return {induk, deg, ruas: [...induk].map(([b, a]) => [a, b])};
+}
+const ruasPenyulang = rs => grafPenyulang(rs).ruas;
+
+// Titik asal untuk aset baru:
+// 1. aset di tiang yang sama (≤ 5 m): titik yang terakhir dicatat di situ;
+// 2. titik terakhir yang dicatat di penyulang itu, bila dekat dan bukan ujung C4 yang sudah tersambung;
+// 3. selain itu titik terdekat yang masih bisa disambung.
 function dariOtomatis(r) {
-  const ts = recs.filter(t => t.jenis === 'jtm_tiang' && t.id !== r.id && t.penyulang === r.penyulang && ulpRec(t) === ulpRec(r));
-  const akhir = ts.reduce((m, t) => !m || (t.buat || 0) > (m.buat || 0) ? t : m, null);
-  if (akhir && meter(akhir, r) <= JARAK_OTOMATIS) return akhir.id;
+  const rs = satuPenyulang(r).filter(t => t.id !== r.id); if (!rs.length) return '';
+  const {deg} = grafPenyulang(rs);
+  const penuh = x => rs.some(y => ujungC4(y) && (deg.get(y) || 0) >= 1 && meter(x, y) <= SATU_TIANG);
+  const terbaru = a => a.reduce((m, t) => !m || (t.buat || 0) > (m.buat || 0) ? t : m, null);
+  const disini = terbaru(rs.filter(t => meter(t, r) <= SATU_TIANG)); if (disini) return disini.id;
+  const akhir = terbaru(rs);
+  if (akhir && meter(akhir, r) <= JARAK_OTOMATIS) {
+    if (!penuh(akhir)) return akhir.id;
+    if (ujungC4(r)) return ''; // sesudah ujung kabel, C4 berikutnya adalah awal kabel baru
+  }
   let dekat = null, d0 = JARAK_OTOMATIS;
-  for (const t of ts) { const d = meter(t, r); if (d < d0) { d0 = d; dekat = t; } }
+  for (const t of rs) { const d = meter(t, r); if (d < d0 && !penuh(t)) { d0 = d; dekat = t; } }
   return dekat ? dekat.id : '';
 }
-// Ruas jaringan satu penyulang: [[tiang asal, tiang tujuan], …]
-function ruasPenyulang(rs) {
-  const tiang = rs.filter(t => t.jenis === 'jtm_tiang').sort((a, b) => natural(a.nama, b.nama)), byId = new Map(tiang.map(t => [t.id, t])), ruas = [];
-  tiang.forEach((t, i) => {
-    let a = t.dari ? byId.get(t.dari) : null;
-    if (!a && t.dari !== '') { const s = tiang[i - 1]; a = s && meter(s, t) <= JARAK_SAMBUNG ? s : null; } // asal terhapus atau belum ditentukan
-    if (a && a !== t) ruas.push([a, t]);
-  });
-  return ruas;
-}
-// Untuk kolom Keterangan di Excel: ditulis hanya bila sambungannya berbeda dari urutan nomor tiang (cabang, atau awal jaringan).
-let urutCache = null;
-function sebelumnyaMenurutNomor(r) {
-  if (!urutCache) {
-    urutCache = new Map(); setTimeout(() => { urutCache = null; });
-    for (const t of recs) if (t.jenis === 'jtm_tiang') { const k = ulpRec(t) + '|' + t.penyulang; (urutCache.get(k) || urutCache.set(k, []).get(k)).push(t); }
-    for (const a of urutCache.values()) a.sort((x, y) => natural(x.nama, y.nama));
+// Untuk kolom Keterangan di Excel: ditulis hanya bila sambungannya berbeda dari tebakan (cabang, awal jaringan, dll.),
+// karena data dari Excel tanpa keterangan ini disambung menurut tebakan.
+let tebakCache = null;
+function tebakan(r) {
+  if (!tebakCache) {
+    tebakCache = new Map(); setTimeout(() => { tebakCache = null; });
+    const per = new Map();
+    for (const t of recs) { const k = ulpRec(t) + '|' + t.penyulang; (per.get(k) || per.set(k, []).get(k)).push({...t, dari: undefined, asli: t}); }
+    for (const rs of per.values()) for (const [b, a] of grafPenyulang(rs).induk) tebakCache.set(b.asli, a.asli);
   }
-  const a = urutCache.get(ulpRec(r) + '|' + r.penyulang) || [], i = a.indexOf(r), s = i > 0 ? a[i - 1] : null;
-  return s && meter(s, r) <= JARAK_SAMBUNG ? s : null;
+  return tebakCache.get(r) || null;
 }
 function ketSambung(r) {
   if (r.dari === undefined) return '';
-  const s = sebelumnyaMenurutNomor(r);
+  const s = tebakan(r);
   if (r.dari === '') return s ? 'Awal jaringan' : '';
   const a = recs.find(x => x.id === r.dari);
-  return a && a !== s && a.penyulang === r.penyulang ? 'Sambung dari ' + a.nama : '';
+  return a && a !== s && a.penyulang === r.penyulang ? 'Sambung dari ' + namaTitik(a) : '';
 }
 const panjangRuas =ruas => ruas.reduce((s, [a, b]) => s + meter(a, b), 0);
 const kmTeks = m => (m / 1000).toLocaleString('id', {maximumFractionDigits: 2}) + ' km';
@@ -128,6 +161,7 @@ function bukaPeta(u, p) {
     pPeta.attributionControl.setPrefix(false).setPosition('bottomleft');
     lapisPeta = L.layerGroup().addTo(pPeta);
     pPeta.on('zoomend', () => gambarPeta());
+    pPeta.on('click', e => { if (sambungMode) pilihDekat(e.latlng); });
     $('pBase').onclick = () => { cfg.basePeta = BERIKUT[cfg.basePeta || 'osm']; saveCfg(); dasarPeta(); };
   }
   dasarPeta();
@@ -155,20 +189,25 @@ function gambarPeta(pas) {
     else pPeta.setView(map?._loaded ? map.getCenter() : [1.29, 97.62], 13);
   }
   lapisPeta.clearLayers(); // sesudah fitBounds: zoomend di dalamnya sudah ikut menggambar
-  const GAP = 5;
+  const GAP = 5, sorot = sambungMode?.t;
   for (const {g, a, b, i, n} of ruasSejajar(petaGaris())) {
     const [pa, pb] = geserGaris(pPeta.latLngToLayerPoint([a.lat, a.lon]), pPeta.latLngToLayerPoint([b.lat, b.lon]), (i - (n - 1) / 2) * GAP);
-    L.polyline([pPeta.layerPointToLatLng(L.point(pa.x, pa.y)), pPeta.layerPointToLatLng(L.point(pb.x, pb.y))], {color: g.warna, weight: 4, opacity: .95, interactive: false}).addTo(lapisPeta);
+    const ll = [pPeta.layerPointToLatLng(L.point(pa.x, pa.y)), pPeta.layerPointToLatLng(L.point(pb.x, pb.y))];
+    const redup = sorot && sorot.penyulang !== g.p; // saat mengubah sambungan, penyulang lain diredupkan
+    L.polyline(ll, {color: g.warna, weight: 4, opacity: redup ? .25 : .95, interactive: false}).addTo(lapisPeta);
+    // garis tak terlihat yang lebar supaya ruas mudah diketuk
+    L.polyline(ll, {color: '#000', weight: 22, opacity: 0, bubblingMouseEvents: false}).on('click', e => klikRuas(a, b, g, e)).addTo(lapisPeta);
   }
+  if (sorot) L.circleMarker([sorot.lat, sorot.lon], {radius: 15, color: '#ffd21f', weight: 4, fill: false, interactive: false}).addTo(lapisPeta);
   const daftar = petaTampil(), sudah = new Set(), tumpuk = {};
   for (const r of daftar) {
     const ll = [r.lat, r.lon], j = jenisOf(r.jenis);
     if (r.jenis === 'jtm_tiang') {
       const k = kunciTitikP(r); if (sudah.has(k)) continue; sudah.add(k); // tiang bersama cukup satu titik
-      L.circleMarker(ll, {radius: 6, color: '#14181f', weight: 2, fillColor: warnaP(r.penyulang), fillOpacity: 1}).on('click', () => klikTitik(r)).addTo(lapisPeta);
+      L.circleMarker(ll, {radius: 6, color: '#14181f', weight: 2, fillColor: warnaP(r.penyulang), fillOpacity: 1, bubblingMouseEvents: false}).on('click', e => klikTitik(r, e)).addTo(lapisPeta);
     } else {
       const kode = r.tanpaKode ? j.kode + '?' : j.kode, warna = r.tanpaKode ? '#e65100' : j.warna, k = kunciTitikP(r), m = tumpuk[k] = (tumpuk[k] || 0) + 1, w = 16 + kode.length * 8;
-      L.marker(ll, {icon: L.divIcon({className: '', iconSize: [w, 22], iconAnchor: [w / 2, 10 + m * 24], html: `<div class="pin" style="background:${warna};height:22px">${esc(kode)}</div>`})}).on('click', () => klikTitik(r)).addTo(lapisPeta);
+      L.marker(ll, {icon: L.divIcon({className: '', iconSize: [w, 22], iconAnchor: [w / 2, 10 + m * 24], html: `<div class="pin" style="background:${warna};height:22px">${esc(kode)}</div>`})}).on('click', e => klikTitik(r, e)).addTo(lapisPeta);
     }
   }
   if (pPeta.getZoom() >= 18) { // nama tiang saat diperbesar
@@ -182,15 +221,25 @@ function gambarPeta(pas) {
 }
 
 /* ---------- Ketuk titik: keterangan dan ubah sambungan ---------- */
-function klikTitik(r) {
-  if (sambungMode) return pilihAsal(r);
-  const k = kunciTitikP(r), di = recs.filter(x => ulpRec(x) === petaU && !petaSembunyi.has(x.penyulang) && kunciTitikP(x) === k);
-  const tiang = di.filter(x => x.jenis === 'jtm_tiang'), lain = di.filter(x => x.jenis !== 'jtm_tiang');
-  const asal = t => { const a = t.dari ? recs.find(x => x.id === t.dari) : null; if (a) return 'sambung dari ' + a.nama; if (t.dari === '') return 'awal jaringan'; const g = ruasPenyulang(recs.filter(x => ulpRec(x) === ulpRec(t) && x.penyulang === t.penyulang)).find(([, b]) => b === t); return g ? 'sambung dari ' + g[0].nama + ' (otomatis)' : 'belum tersambung'; };
-  const html = tiang.map(t => `<div class="pp"><b style="border-left:5px solid ${warnaP(t.penyulang)};padding-left:6px">${esc(t.nama)}</b> <small>Layer ${t.layer} · ${esc(t.kon.join(', '))}<br>${esc(asal(t))}</small>
-    <div class="row"><button data-sb="ubah" data-id="${esc(t.id)}">Ubah sambungan</button><button data-sb="putus" data-id="${esc(t.id)}">Jadikan awal</button></div></div>`).join('')
-    + lain.map(x => `<div class="pp"><b>${esc(x.nama || x.kode)}</b> <small>${esc(ringkas(x))}</small></div>`).join('');
-  L.popup({maxWidth: 280}).setLatLng([r.lat, r.lon]).setContent(html).openOn(pPeta);
+const indukDari = t => grafPenyulang(satuPenyulang(t)).induk.get(t) || null;
+function teksAsal(t) {
+  const a = indukDari(t);
+  if (a) return (meter(a, t) <= SATU_TIANG ? 'di tiang yang sama dengan ' : 'sambung dari ') + namaTitik(a) + (t.dari === a.id ? '' : ' (tebakan)');
+  return t.dari === '' ? 'awal jaringan' : 'belum tersambung';
+}
+const tombolSambung = t => `<div class="row"><button data-sb="ubah" data-id="${esc(t.id)}">Ubah sambungan</button><button data-sb="putus" data-id="${esc(t.id)}">Jadikan awal</button></div>`;
+function klikTitik(r, e) {
+  if (sambungMode) return pilihDekat(e?.latlng || L.latLng(r.lat, r.lon));
+  const k = kunciTitikP(r), di = recs.filter(x => ulpRec(x) === petaU && !petaSembunyi.has(x.penyulang) && kunciTitikP(x) === k)
+    .sort((a, b) => (a.jenis !== 'jtm_tiang') - (b.jenis !== 'jtm_tiang') || a.layer - b.layer);
+  const html = di.map(t => `<div class="pp"><b style="border-left:5px solid ${warnaP(t.penyulang)};padding-left:6px">${esc(namaTitik(t))}</b> <small>${t.jenis === 'jtm_tiang' ? `Layer ${t.layer} · ${esc(t.kon.join(', '))}` : esc(ringkas(t))}<br>${esc(teksAsal(t))}</small>${tombolSambung(t)}</div>`).join('');
+  L.popup({maxWidth: 290}).setLatLng([r.lat, r.lon]).setContent(html).openOn(pPeta);
+}
+// Ketuk garis: keterangan ruas, ubah asal titik ujungnya, atau putuskan
+function klikRuas(a, b, g, e) {
+  if (sambungMode) return pilihDekat(e.latlng);
+  L.popup({maxWidth: 290}).setLatLng(e.latlng).setContent(`<div class="pp"><b style="border-left:5px solid ${g.warna};padding-left:6px">${esc(g.p)}</b> <small>${Math.round(meter(a, b))} m</small><br>${esc(namaTitik(a))} → <b>${esc(namaTitik(b))}</b>
+    <div class="row"><button data-sb="ubah" data-id="${esc(b.id)}">Ubah asal ${esc(namaTitik(b))}</button><button data-sb="putus" data-id="${esc(b.id)}">Putuskan ruas</button></div></div>`).openOn(pPeta);
 }
 $('petaAset').addEventListener('click', async e => {
   const b = e.target.closest('[data-sb]'); if (!b) return;
@@ -199,22 +248,31 @@ $('petaAset').addEventListener('click', async e => {
   if (b.dataset.sb === 'putus') return simpanSambung(t, '');
   sambungMode = {t};
   $('pInfo').hidden = false;
-  $('pInfo').innerHTML = `<span>Ketuk tiang asal untuk <b>${esc(t.nama)}</b> (penyulang ${esc(t.penyulang)}).</span><button data-batal>Batal</button>`;
+  $('pInfo').innerHTML = `<span>Ketuk titik asal untuk <b>${esc(namaTitik(t))}</b> (${esc(t.penyulang)}). Ketukan cukup di dekatnya.</span><button data-batal>Batal</button>`;
+  gambarPeta();
 });
-$('pInfo').onclick = e => { if (e.target.closest('[data-batal]')) { sambungMode = null; $('pInfo').hidden = true; } };
-function pilihAsal(r) {
-  const t = sambungMode.t, k = kunciTitikP(r);
-  const a = recs.find(x => x.jenis === 'jtm_tiang' && x.penyulang === t.penyulang && ulpRec(x) === ulpRec(t) && kunciTitikP(x) === k);
-  if (!a || a === t) return toast(`Ketuk tiang lain dari penyulang ${t.penyulang}.`);
+$('pInfo').onclick = e => { if (e.target.closest('[data-batal]')) { sambungMode = null; $('pInfo').hidden = true; gambarPeta(); } };
+// Saat mengubah sambungan, ketukan di mana saja memilih titik penyulang itu yang terdekat di layar (paling jauh 44 px)
+function pilihDekat(ll) {
+  const t = sambungMode.t, p0 = pPeta.latLngToContainerPoint(ll);
+  let pilih = null, d0 = 44;
+  for (const x of satuPenyulang(t)) {
+    if (x === t) continue;
+    const d = p0.distanceTo(pPeta.latLngToContainerPoint([x.lat, x.lon])) - (x.jenis === 'jtm_tiang' ? 2 : 0); // tiang didahulukan bila berimpit
+    if (d < d0) { d0 = d; pilih = x; }
+  }
+  if (!pilih) return toast(`Ketuk lebih dekat ke titik penyulang ${t.penyulang}.`);
+  // Cegah putaran: titik asal tidak boleh berada di hilir titik yang diubah
+  for (let x = pilih, n = 0; x && n < 5000; x = indukDari(x), n++) if (x === t) return toast(`${namaTitik(pilih)} ada di hilir ${namaTitik(t)}. Jadikan ${namaTitik(pilih)} awal atau ubah asalnya dulu.`, '', null, 5000);
   sambungMode = null; $('pInfo').hidden = true;
-  simpanSambung(t, a.id);
+  simpanSambung(t, pilih.id);
 }
 async function simpanSambung(t, dari) {
   const lama = t.dari; t.dari = dari; t.ubah = Date.now();
   try { await dbDo(s => s.put(t)); } catch { t.dari = lama; return toast('Gagal menyimpan sambungan.'); }
   gambarPeta();
   const a = recs.find(x => x.id === dari);
-  toast(a ? `${t.nama} sekarang tersambung dari ${a.nama}.` : `${t.nama} dijadikan awal jaringan.`, 'Urungkan', async () => { t.dari = lama; if (lama === undefined) delete t.dari; await dbDo(s => s.put(t)); gambarPeta(); });
+  toast(a ? `${namaTitik(t)} sekarang tersambung dari ${namaTitik(a)}.` : `${namaTitik(t)} dijadikan awal jaringan.`, 'Urungkan', async () => { t.dari = lama; if (lama === undefined) delete t.dari; await dbDo(s => s.put(t)); gambarPeta(); });
 }
 
 /* ---------- Ekspor dari halaman peta (yang sedang tampil) ---------- */

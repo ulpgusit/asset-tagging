@@ -85,18 +85,27 @@ footer{touch-action:none}
 #konB.masuk{animation:konNaik .2s ease-out}
 @keyframes konNaik{from{transform:translateY(40%);opacity:0}}
 /* Isian aset meluncur naik saat dibuka */
-#dForm[open]{animation:panelNaik .26s cubic-bezier(.2,.8,.3,1)}
-#dForm[open]::backdrop{animation:pudar .26s;opacity:var(--tarik,1)}
+/* Gerakan dipasang lewat kelas sekali pakai, supaya tidak terulang saat kelas lain dilepas */
+#dForm.muncul{animation:panelNaik .26s cubic-bezier(.2,.8,.3,1)}
+#dForm.muncul::backdrop{animation:pudar .26s}
+#dForm::backdrop{opacity:var(--tarik,1)}
 @keyframes panelNaik{from{transform:translateY(100%)}}
 @keyframes pudar{from{opacity:0}}
-#dForm.ditarik,#dForm.ditarik::backdrop,#dForm.lepas,#dForm.lepas::backdrop{animation:none}
 #dForm.lepas{transition:transform .22s ease-out}
 #dForm.lepas::backdrop{transition:opacity .22s}
 .ajakMulai{background:var(--go)!important;border-color:var(--ink)!important;color:var(--ink)!important;font-weight:700;padding:8px 22px;animation:ajak 1.4s ease-in-out infinite}
 @keyframes ajak{50%{box-shadow:0 0 0 6px #ffd21f66}}
+/* Tiang bersama */
+#bersama{min-height:0;display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:4px 8px;font-size:13px;text-align:left;background:#fff7d1;border-color:#e0b000}
+#bersama span{font-weight:600;margin-right:2px}
+#bersama b{background:#fff;border:1px solid #e0b000;border-radius:6px;padding:0 6px;font-size:13px}
+.bersama{display:flex;gap:8px;margin-top:8px}
+.bersama button:first-child{flex:1;display:grid;text-align:left;line-height:1.25}
 .jenis button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .jenis .ik{width:22px;height:22px}
-@media(prefers-reduced-motion:reduce){.siapPilih,#konB.masuk,#dForm[open],#dForm[open]::backdrop,.ajakMulai{animation:none}}
+.on.siapPilih{animation:denyutOn 1.1s ease-in-out infinite}
+@keyframes denyutOn{50%{box-shadow:0 0 0 4px var(--go)}}
+@media(prefers-reduced-motion:reduce){.siapPilih,.on.siapPilih,#konB.masuk,#dForm.muncul,#dForm.muncul::backdrop,.ajakMulai{animation:none}#dForm.lepas{transition:none}}
 .aksi{display:grid;grid-template-columns:1fr 1.3fr 1.5fr;gap:8px}
 .aksi button{min-height:64px;padding:4px;line-height:1.2;font-weight:700}
 #lain,#nopick,#lainpick{font-weight:600}
@@ -219,6 +228,28 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 #toast.tipis{background:#14181f80;text-shadow:0 1px 2px #000}
 #toast button{background:transparent;border-color:#667;color:var(--go);font-weight:700}
 @media(max-width:340px){.jenis{--c:2!important}}
+/* Peta aset */
+#dPeta{max-width:none;width:100%;height:100dvh;max-height:none;margin:0;border-radius:0}
+#dPeta .dh button{min-height:44px;display:flex;align-items:center;gap:6px;font-size:14px;padding:6px 10px}
+#pF{padding:2px 10px 6px;border-bottom:1px solid var(--line)}
+#pF .chips{margin-top:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+#pF .chips button{flex:none;min-height:40px;font-size:14px;padding:4px 10px;display:flex;align-items:center;gap:6px}
+#pF .chips small{font-size:12px}
+.warnaP i{width:16px;height:5px;border-radius:3px;display:inline-block}
+.warnaP.mati{opacity:.55;text-decoration:line-through}
+.warnaP.mati i{background:#bbb!important}
+#pLain{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+#pLain label{margin:0;font-size:13px;font-weight:600}
+#pLain input{min-height:40px;padding:4px 8px}
+#pWrap{flex:1;position:relative;min-height:0}
+#petaAset{position:absolute;inset:0;background:#dfe3e8}
+.kosongPeta{padding:24px;text-align:center;color:var(--soft)}
+#pInfo{position:absolute;left:8px;right:8px;top:8px;z-index:900;display:flex;gap:8px;align-items:center;background:var(--ink);color:#fff;border-radius:12px;padding:6px 6px 6px 14px;font-size:14px}
+#pInfo span{flex:1}#pInfo button{min-height:40px;background:transparent;color:var(--go);border-color:#667;font-weight:700}
+.pp{margin:6px 0;font-size:14px}.pp+.pp{border-top:1px solid var(--line);padding-top:8px}
+.pp .row{margin-top:6px}.pp button{min-height:40px;font-size:13px;padding:4px 6px}
+#dPeta .df button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:50px;font-size:16px}
+#dPeta .df button{flex:1}
 </style>
 </head>
 <body>
@@ -229,7 +260,7 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 <main>
   <div id="nomap">Peta belum termuat karena tidak ada internet.<br>Pencatatan aset dengan GPS tetap bisa dipakai.</div>
   <div id="map" hidden></div>
-  <div id="menu"><button id="data" data-ikon="data">Data aset</button><button id="exp" data-ikon="ekspor">Export</button></div>
+  <div id="menu"><button id="peta" data-ikon="peta">Peta aset</button><button id="data" data-ikon="data">Data aset</button><button id="exp" data-ikon="ekspor">Export</button></div>
   <div id="tools"><button id="loc" data-ikon="lokasi">Posisi saya</button><button id="base" data-ikon="satelit">Satelit</button><button id="pick" data-ikon="tandai">Tandai di peta</button></div>
   <svg id="cross" viewBox="0 0 44 44" hidden><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#fff" stroke-width="6"/><path d="M22 2v15M22 27v15M2 22h15M27 22h15" stroke="#c62828" stroke-width="3"/><circle cx="22" cy="22" r="2.5" fill="#c62828"/></svg>
   <div id="kiri"><button id="kamBox" hidden><video id="video" playsinline muted></video><span class="kamMati">Ketuk untuk menyalakan kamera</span><span id="kamUkur"></span></button><button id="kamBalik" class="balik" data-ikon="balik" aria-label="Ganti ke kamera depan" hidden></button><div id="kamZoom" hidden><button id="zoomPlus" aria-label="Perbesar zoom">+</button><button id="zoomNilai" aria-label="Kembalikan zoom ke 1 kali">1.0×</button><button id="zoomMin" aria-label="Perkecil zoom">−</button></div><div id="area" role="status" hidden><span id="areaTeks"></span></div></div>
@@ -238,6 +269,7 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 </main>
 <footer>
   <div class="kongrid" id="konB" hidden></div>
+  <button id="bersama" aria-label="Tiang bersama, ketuk untuk mengubah" hidden></button>
   <div class="live"><div>Latitude <b data-live="lat">–</b></div><div>Longitude <b data-live="lon">–</b></div></div>
   <div class="kongrid" id="konpad"></div>
   <div class="aksi" id="aksi">
@@ -261,6 +293,8 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 <dialog id="dData" aria-labelledby="dT"><div class="dh"><h2 id="dT">Data aset</h2><button data-close>Tutup</button></div><div class="db"><label for="q">Cari nama, kode, atau konstruksi</label><input id="q" type="search" autocomplete="off"><div class="chips" id="dF"></div><div class="chips hari" id="dH"></div><p id="dS"></p><div id="dP"></div><div class="list" id="dL"></div></div><div class="df"><button id="dXlsx" class="go" data-ikon="excel">Export xlsx</button><button id="dKmz" class="go" data-ikon="satelit">Export kmz</button></div></dialog>
 <dialog id="dExp" aria-labelledby="eT"><div class="dh"><h2 id="eT">Export</h2><button data-close>Tutup</button></div><div class="db" id="eB"></div><input id="file" type="file" multiple hidden></dialog>
 <dialog id="dBagi" aria-labelledby="gT"><div class="dh"><h2 id="gT">Export selesai</h2></div><div class="db" id="gB"></div><div class="df"><button data-close>Tutup</button><button id="gKirim" class="go"></button></div></dialog>
+<dialog id="dPeta" aria-labelledby="pT"><div class="dh"><h2 id="pT">Peta aset</h2><button id="pBase"></button><button data-close>Tutup</button></div><div id="pF"></div><div id="pWrap"><div id="petaAset"></div><div id="pInfo" role="status" hidden></div></div><div class="df"><button id="pXlsx" class="go" data-ikon="excel">Excel</button><button id="pKmz" class="go" data-ikon="satelit">KMZ</button><button id="pPdf" class="go" data-ikon="unduh">PDF</button></div></dialog>
+<dialog id="dPdf" aria-labelledby="dpT"><div class="dh"><h2 id="dpT">PDF peta</h2><button data-close>Tutup</button></div><div class="db" id="dpB"></div><div class="df"><button id="dpBuat" class="go">Buat PDF</button></div></dialog>
 <div id="toast" popover="manual" role="status"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -270,5 +304,6 @@ summary{padding:14px 0;margin-top:10px;font-weight:600;cursor:pointer}
 <script src="area.js"></script>
 <script src="ekspor.js"></script>
 <script src="app.js"></script>
+<script src="peta.js"></script>
 </body>
 </html>

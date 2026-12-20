@@ -12,7 +12,7 @@ const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3,4];
 // kode, nama, singkatan di peta, warna, kode di Excel (bila berbeda). Urutan ini dipakai di "Aset lain".
 const JENIS = [
   ['jtm_tiang','Tiang','T','#14181f'],
-  ['jtm_gardu','Gardu','GRD','#0b5fd0'],
+  ['jtm_gardu','Gardu','GDU','#0b5fd0'],
   ['jtm_fco_jar','FCO HAR','FCO','#c62828'],
   ['jtm_fco_lat','FCO Lateral','FCOL','#c62828','jtm_fco_jar'],
   ['jtm_lbs','LBS','LBS','#c62828'],
@@ -81,7 +81,7 @@ const ikon = n => `<svg class="ik" viewBox="0 0 24 24" width="20" height="20" fi
 document.querySelectorAll('[data-ikon]').forEach(b => b.insertAdjacentHTML('afterbegin', ikon(b.dataset.ikon)));
 
 /* ---------- Penyimpanan di HP ---------- */
-let cfg = {ulp: '', penyulang: '', section: 1, layer: 1, tambahan: [], ulpBaru: [], tambahanUlp: {}, pUlp: {}, sectionMax: 0, ekspor: {}, base: 'osm'};
+let cfg = {ulp: '', penyulang: '', section: 1, layer: 1, tambahan: [], ulpBaru: [], tambahanUlp: {}, pUlp: {}, sectionMax: 0, ekspor: {}, base: 'osm', bersama: []};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('cfg') || '{}')); } catch {}
 const saveCfg = () => { try { localStorage.setItem('cfg', JSON.stringify(cfg)); } catch {} };
 // Versi lama hanya untuk ULP Gunungsitoli: penyulang tambahan lama masuk ke sana.
@@ -210,8 +210,9 @@ function drawMarks() {
     let m;
     if (r.jenis === 'jtm_tiang') m = L.circleMarker(ll, {radius: 8, color: '#14181f', weight: 3, fillColor: '#ffd21f', fillOpacity: dim, opacity: dim});
     else {
-      const k = ll.join(), n = stack[k] = (stack[k] || 0) + 1, w = 16 + j.kode.length * 8;
-      m = L.marker(ll, {opacity: dim, icon: L.divIcon({className: '', iconSize: [w, 22], iconAnchor: [w / 2, 10 + n * 24], html: `<div class="pin" style="background:${j.warna};height:22px">${esc(j.kode)}</div>`})});
+      const kode = r.tanpaKode ? j.kode + '?' : j.kode, warna = r.tanpaKode ? '#e65100' : j.warna; // gardu tanpa kode: oranye, "GDU?"
+      const k = ll.join(), n = stack[k] = (stack[k] || 0) + 1, w = 16 + kode.length * 8;
+      m = L.marker(ll, {opacity: dim, icon: L.divIcon({className: '', iconSize: [w, 22], iconAnchor: [w / 2, 10 + n * 24], html: `<div class="pin" style="background:${warna};height:22px">${esc(kode)}</div>`})});
     }
     m.on('click', () => showCard(r)).addTo(marks);
   }
@@ -220,14 +221,17 @@ function drawMarks() {
 function drawLabels() {
   labels.clearLayers();
   if (map.getZoom() < 18) return;
-  const b = map.getBounds();
-  recs.filter(r => r.jenis === 'jtm_tiang' && b.contains([r.lat, r.lon])).slice(0, 150).forEach(r =>
-    L.tooltip({permanent: true, direction: 'bottom', offset: [0, 8], className: 'lbl'}).setLatLng([r.lat, r.lon]).setContent(esc(r.nama) + (r.kon.length ? ' · ' + esc(r.kon.join(', ')) : '')).addTo(labels));
+  const b = map.getBounds(), sudah = new Set();
+  recs.filter(r => r.jenis === 'jtm_tiang' && b.contains([r.lat, r.lon])).slice(0, 150).forEach(r => {
+    if (r.grup) { if (sudah.has(r.grup)) return; sudah.add(r.grup); } // tiang bersama: satu label berisi semua nomor, urut layer
+    const nama = anggota(r).sort((a, c) => a.layer - c.layer).map(x => esc(x.nama)).join(' / ');
+    L.tooltip({permanent: true, direction: 'bottom', offset: [0, 8], className: 'lbl'}).setLatLng([r.lat, r.lon]).setContent(nama + (r.kon.length ? ' · ' + esc(r.kon.join(', ')) : '')).addTo(labels);
+  });
 }
 
 /* ---------- Kartu aset terpilih ---------- */
 const CEPAT = ['jtm_gardu','jtm_fco_jar','jtm_lbs'];
-const ringkas = r => [jenisOf(r.jenis).nama, r.kon.join(', '), r.kap && r.kap + ' kVA', 'Section ' + r.section, r.foto?.length && r.foto.length + ' foto'].filter(Boolean).join(' · ');
+const ringkas = r => [jenisOf(r.jenis).nama + (r.kat && r.kat !== KATEGORI_GARDU[0] ? ' ' + r.kat : ''), r.tanpaKode && (r.aktif ? 'tanpa kode, sudah aktif' : 'tanpa kode, belum aktif'), r.kon.join(', '), r.kap && r.kap + ' kVA', 'Section ' + r.section, r.grup && `Layer ${r.layer}, tiang bersama ${anggota(r).length} penyulang`, r.foto?.length && r.foto.length + ' foto'].filter(Boolean).join(' · ');
 function showCard(r) {
   $('card').hidden = false;
   $('card').innerHTML = `<div class="top"><div><b>${esc(r.nama)}</b><br><small>${esc(ringkas(r))}</small></div><button data-a="edit">Ubah</button><button data-a="x" aria-label="Tutup kartu">✕</button></div>${thumbs(r.foto)}
@@ -256,13 +260,15 @@ function openForm(r, edit) {
   f.ringkas = !edit && !!r.jenis; // jenis sudah dipilih lewat tombol: langsung ke pertanyaannya
   if (!edit && f.jenis === 'jtm_tiang') f.nama = nextName(f.penyulang, ulpRec(f));
   $('fDel').hidden = !edit; renderForm(); $('dForm').showModal(); $('fB').scrollTop = 0; saranNama(); muatContoh();
+  if (!geser?.membuka) { const d = $('dForm'); d.classList.remove('muncul'); void d.offsetWidth; d.classList.add('muncul'); } // meluncur naik; saat digeser, isian mengikuti jari
 }
 /* Tombol konstruksi, dipakai di layar depan dan di isian aset. s = {kon: [..], dua} */
 const konKurang = s => s.dua && s.kon.length < 2;
 const konTombol = (s, tombol, daftar) => daftar.map(k => {
   const n = s.kon.filter(x => x === k).length;
   // 2P menunggu tiang kedua: tombol yang masih bisa dipilih berdenyut pelan
-  return `<button ${tombol(k)} class="${n ? 'on' : konKurang(s) ? 'siapPilih' : ''}" aria-pressed="${!!n}">${esc(k)}${n > 1 ? '×2' : ''}</button>`;
+  // (yang sudah terpilih juga, karena 2 pole boleh berkonstruksi sama)
+  return `<button ${tombol(k)} class="${[n && 'on', konKurang(s) && 'siapPilih'].filter(Boolean).join(' ')}" aria-pressed="${!!n}">${esc(k)}${n > 1 ? '×2' : ''}</button>`;
 }).join('');
 const duaTombol = (s, tombol) => `<button ${tombol('dua')} class="duaP${s.dua ? ' on' : ''}" aria-pressed="${!!s.dua}" aria-label="2P, tiang double pole">${ikon('dua')}2P</button>`;
 const konHTML = (s, tombol) => konTombol(s, tombol, [...new Set([...KONSTRUKSI, ...s.kon])]) + duaTombol(s, tombol);
@@ -278,11 +284,11 @@ function recent(key) {
   const v = [...new Set(same.map(r => r[key]))].filter(x => x !== f[key]).slice(0, 6);
   return v.length ? `<div class="chips">${v.map(x => `<button data-k="${key}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
 }
-const text = (key, label, attr = '') => `<label for="i_${key}">${label}</label><input id="i_${key}" data-i="${key}" value="${esc(f[key])}" autocomplete="off" ${attr}>${['nama','merk','vendor','ket'].includes(key) && f.jenis !== 'jtm_tiang' || ['merk','vendor','ket'].includes(key) ? recent(key) : ''}`;
+const text = (key, label, attr = '') => `<label for="i_${key}">${label}</label><input id="i_${key}" data-i="${key}" value="${esc(f[key])}" autocomplete="off" ${attr}>${['nama','merk','vendor','ket'].includes(key) && f.jenis !== 'jtm_tiang' && !(key === 'nama' && f.tanpaKode) || ['merk','vendor','ket'].includes(key) ? recent(key) : ''}`; // nama sementara gardu tanpa kode tidak diberi saran nama gardu lain
 // Judul isian mengikuti nama yang diketik
 function judulForm() {
   const j = f.jenis && jenisOf(f.jenis), nama = f.nama.trim() || (isGardu(f.jenis) && f.kode.trim());
-  return editing ? 'Ubah ' + (nama || j.nama) : !j ? 'Pilih jenis aset' : nama || j.nama + ' baru';
+  return editing ? 'Ubah ' + (nama || j.nama) : !j ? 'Pilih jenis aset' : nama || j.nama + (isGardu(f.jenis) ? '' : ' baru'); // "Gardu baru" bisa disangka gardu yang belum bernomor
 }
 // Pilihan ULP lalu penyulang, untuk memindahkan aset
 const pilihTujuan = (u, p, awal) => `<p><small>Pilih ULP</small></p>${grid(awal + 'U', ulpList(), u, 3)}<p><small>Lalu penyulang di ULP ${esc(u)}</small></p>${penyulangUlp(u).length ? grid(awal + 'P', penyulangUlp(u), p, 3) : '<p>Belum ada penyulang di ULP ini. Tambahkan dulu lewat Lokasi kerja.</p>'}`;
@@ -292,8 +298,25 @@ const daftarSection = cur => Array.from({length: Math.max(SECTION.length, cfg.se
 const gridSection = cur => grid('section', daftarSection(cur), cur, 5).replace(/<\/div>$/, '<button data-k="tambahS" class="plus" aria-label="Tambah section">+</button></div>');
 function tambahSection(cur) { cfg.sectionMax = Math.max(daftarSection(cfg.section).length, daftarSection(cur).length) + 1; saveCfg(); return cfg.sectionMax; }
 
+/* Gardu tanpa kode (belum bernomor): nama sementara "FK.03 TANPA KODE 01", nomor berlanjut per penyulang di tiap ULP */
+const KATEGORI_GARDU = ['Eksisting', 'Sisip', 'Ompong']; // Sisip = gardu baru yang ditambahkan belakangan; Ompong = gardu lama tanpa trafo / tidak aktif
+const TANPA_KODE = 'TANPA KODE';
+const polaTanpaKode = p => new RegExp('^' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' ' + TANPA_KODE + ' (\\d+)$');
+function namaTanpaKode(p, u) {
+  const re = polaTanpaKode(p), max = recs.reduce((m, r) => { const x = ulpRec(r) === u && r.penyulang === p && String(r.nama).match(re); return x ? Math.max(m, +x[1]) : m; }, 0);
+  return `${p} ${TANPA_KODE} ${String(max + 1).padStart(2, '0')}`;
+}
+// Petunjuk lokasi awal dari alamat GPS (jalan, desa); diisi langsung ke kotaknya supaya ketikan tidak terganggu
+function isiPetunjuk() {
+  if (f.petunjuk || typeof alamatTitik !== 'function') return;
+  const g = f; alamatTitik({lat: f.lat, lon: f.lon}).then(a => {
+    const t = a && [a.jalan, a.desa].filter(Boolean).join(', '); if (!t || f !== g || !g.tanpaKode || g.petunjuk) return;
+    g.petunjuk = t; const i = $('i_petunjuk'); if (i && !i.value) i.value = t; simpanDraf();
+  }).catch(() => {});
+}
+const pilihan = (key, opsi, cur, cols) => `<div class="g" style="--c:${cols}">${opsi.map(([v, t]) => `<button data-k="${key}" data-v="${esc(v)}" class="${String(cur) === v ? 'on' : ''}" aria-pressed="${String(cur) === v}">${esc(t)}</button>`).join('')}</div>`;
 function renderForm() {
-  const tiang = f.jenis === 'jtm_tiang', gardu = isGardu(f.jenis), j = f.jenis && jenisOf(f.jenis);
+  const tiang = f.jenis === 'jtm_tiang', gardu = isGardu(f.jenis), j = f.jenis && jenisOf(f.jenis), gd = f.jenis === 'jtm_gardu', tk = gd && !!f.tanpaKode;
   $('fT').textContent = judulForm();
   const kon = `<h3>Konstruksi tiang${gardu ? ' penyangga' : ''} <small>${konKurang(f) ? 'pilih tiang kedua' : esc(f.kon.join(', '))}</small></h3><div class="kongrid">${konHTML(f, k => `data-k="kon" data-v="${esc(k)}"`)}</div>`;
   const lewat = f.acc > 15 ? `<br><span class="warn">Akurasi rendah, coba perbarui GPS</span>` : '';
@@ -302,15 +325,18 @@ function renderForm() {
   ${f.ringkas ? '<div class="chips"><button data-k="ganti">Ganti jenis aset</button></div>' : `<h3>Jenis aset</h3><div class="g jenis">${JENIS.map(x => `<button data-k="jenis" data-v="${x.id}" class="${x.id === f.jenis ? 'on' : ''}" aria-pressed="${x.id === f.jenis}">${IKON[x.id] ? ikon(x.id) : ''}${x.nama}</button>`).join('')}</div>`}
   ${editing ? `<h3>Penyulang <small>ULP ${esc(f.ulp)} · ${esc(f.penyulang || 'belum dipilih')}</small></h3>${f.pindah ? pilihTujuan(f.ulp, f.penyulang, 'f') : '<div class="chips"><button data-k="pindah">Pindah penyulang</button></div>'}` : ''}
   ${!j ? '' : `
-  ${gardu ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
+  ${gd ? `<h3>Kategori gardu</h3>${pilihan('kat', KATEGORI_GARDU.map(k => [k, 'Gardu ' + k]), f.kat || KATEGORI_GARDU[0], 3)}<h3>Kode gardu</h3>${pilihan('tk', [['0', 'Sudah ada kode'], ['1', 'Tanpa kode']], tk ? '1' : '0', 2)}` : ''}
+  ${tk ? text('nama', 'Nama sementara <small>otomatis, boleh diubah</small>') + `<h3>Status</h3>${pilihan('aktif', [['1', 'Sudah aktif'], ['0', 'Belum aktif']], f.aktif ? '1' : '0', 2)}` : ''}
+  ${gardu && !tk ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') : ''}${gardu ? `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
+  ${tk ? '<h3>Informasi tambahan</h3>' + text('vendor', 'Vendor') + text('petunjuk', 'Petunjuk lokasi <small>terisi dari alamat GPS, tambahkan patokan</small>', 'placeholder="contoh: depan gereja, sebelah kios"') + text('lvc', 'Nomor seri LVC', 'autocapitalize="characters"') + text('ket', 'Keterangan tambahan') : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
   ${kon}
   ${fotoForm()}
   <h3>Section</h3>${gridSection(f.section)}
   <h3>Layer</h3>${grid('layer', withCur(LAYER, f.layer), f.layer, 6)}
   <details ${f.detail ? 'open' : ''}><summary>Detail lain (merk, nomor seri, keterangan)</summary>
-  ${tiang ? text('nama', 'Nama tiang <small>nomor otomatis, boleh diubah</small>') : gardu ? text('nama', 'Nama <small>kosongkan bila sama dengan kode gardu</small>') : ''}
-  ${text('merk', 'Merk')}${text('vendor', 'Vendor')}${text('seri', 'Nomor seri')}${text('tgl', 'Tanggal operasi', 'type="date"')}${text('ket', 'Keterangan')}</details>`}
+  ${tiang ? text('nama', 'Nama tiang <small>nomor otomatis, boleh diubah</small>') : gardu && !tk ? text('nama', 'Nama <small>kosongkan bila sama dengan kode gardu</small>') : ''}
+  ${text('merk', 'Merk')}${tk ? '' : text('vendor', 'Vendor')}${text('seri', 'Nomor seri')}${gd && !tk ? text('lvc', 'Nomor seri LVC', 'autocapitalize="characters"') : ''}${text('tgl', 'Tanggal operasi', 'type="date"')}${tk ? '' : text('ket', 'Keterangan')}</details>`}
   ${f.err ? `<p class="err" role="alert">${esc(f.err)}</p>` : ''}`;
   $('fB').querySelector('details')?.addEventListener('toggle', e => f.detail = e.target.open);
   isiThumb($('fB')); simpanDraf();
@@ -331,10 +357,22 @@ $('fB').addEventListener('click', e => {
   f.dirty = true;
   if (k === 'jenis') {
     if (f.namaAuto || f.nama === nextName(f.penyulang, ulpRec(f))) { f.nama = ''; f.namaAuto = false; }
+    if (f.tanpaKode && v !== 'jtm_gardu') { f.tanpaKode = false; if (polaTanpaKode(f.penyulang).test(f.nama)) f.nama = ''; }
     f.jenis = v;
     if (v === 'jtm_tiang' && !f.nama) f.nama = nextName(f.penyulang, ulpRec(f));
   }
   else if (k === 'kon') tekanKon(f, v);
+  else if (k === 'tk') {
+    if (v === '1' && !f.tanpaKode) {
+      f.tanpaKode = true; f.aktif ??= false; f.kodeLama = f.kode; f.kode = '';
+      if (!f.nama || f.nama === f.kodeLama) f.nama = namaTanpaKode(f.penyulang, ulpRec(f));
+      isiPetunjuk();
+    } else if (v === '0' && f.tanpaKode) { // sudah dapat kode resmi: nama sementara dicatat di keterangan saat disimpan
+      f.tanpaKode = false; f.kode = f.kodeLama || '';
+      if (polaTanpaKode(f.penyulang).test(f.nama)) { if (editing) f.namaDulu = f.nama; f.nama = ''; }
+    }
+  }
+  else if (k === 'aktif') f.aktif = v === '1';
   else if (k === 'pole') { if (f.dua !== (v === '2')) tekanKon(f, 'dua'); } // 2 pole = 2P: konstruksi tiang kedua dipilih di bawah
   else if (k === 'gps') {
     if (!gpsFresh()) return toast(gpsErr || 'Sinyal GPS belum didapat.');
@@ -343,6 +381,7 @@ $('fB').addEventListener('click', e => {
   else if (k === 'fU') { f.ulp = v; if (!penyulangUlp(v).includes(f.penyulang)) f.penyulang = ''; }
   else if (k === 'fP') { // nomor tiang menyesuaikan penyulang baru
     if (f.jenis === 'jtm_tiang' && v !== f.penyulang && (!f.nama || f.nama.startsWith((f.penyulangAsal ||= f.penyulang) + '.') || /^[A-Z]+\.\d+\.\d+$/.test(f.nama))) f.nama = nextName(v, f.ulp);
+    if (f.tanpaKode && v !== f.penyulang && polaTanpaKode(f.penyulang).test(f.nama)) f.nama = namaTanpaKode(v, f.ulp);
     f.penyulang = v;
   }
   else if (k === 'tambahS') f.section = tambahSection(f.section);
@@ -375,16 +414,21 @@ function isianBenar() {
 }
 async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   foto?.catch(() => {});
-  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, pindah: __, penyulangAsal: ___, ...r} = f;
+  const fail = gagalIsi, {dua, err, detail, menumpang, dirty, namaAuto, ringkas: _, pindah: __, penyulangAsal: ___, kodeLama, namaDulu, ...r} = f;
   // Sisa isian dari jenis lain tidak ikut tersimpan.
   if (!isGardu(r.jenis) && !editing) r.kode = r.kap = '';
+  if (r.jenis !== 'jtm_gardu') for (const k of ['kat', 'tanpaKode', 'aktif', 'petunjuk', 'lvc']) delete r[k];
+  if (!r.tanpaKode) { delete r.tanpaKode; delete r.aktif; }
+  if (namaDulu) r.ket = [r.ket, 'Dulu ' + namaDulu].filter(Boolean).join(' · '); // gardu yang baru dapat kode: nama sementaranya tetap tercatat
   if (!BERJURUSAN.includes(r.jenis) && !editing) r.jur = '';
   const now = Date.now();
   r.id ||= crypto.randomUUID(); r.buat ||= now; r.ubah = now;
   $('fSave').disabled = $('fFoto').disabled = true;
-  try { await dbDo(s => s.put(r)); } catch (e) { return fail('Gagal menyimpan di HP: ' + (e?.message || e)); }
+  // Tiang bersama: tiang baru tercatat juga untuk penyulang lain; tiang lama yang diubah: letak, konstruksi, dan foto ikut sama
+  const lain = !editing ? salinBersama(r) : r.grup ? recs.filter(x => x.grup === r.grup && x.id !== r.id).map(x => ({...x, lat: r.lat, lon: r.lon, acc: r.acc, kon: [...r.kon], foto: [...r.foto], ubah: now})) : [];
+  try { await dbDo(s => { [r, ...lain].forEach(x => s.put(x)); }); } catch (e) { return fail('Gagal menyimpan di HP: ' + (e?.message || e)); }
   kunci = Date.now() + 1000; navigator.vibrate?.(60); // ketukan ganda tidak tembus ke tombol di layar depan
-  const i = recs.findIndex(x => x.id === r.id); i < 0 ? recs.push(r) : recs[i] = r;
+  for (const x of [r, ...lain]) { const i = recs.findIndex(y => y.id === x.id); i < 0 ? recs.push(x) : recs[i] = x; }
   if (r.jenis === 'jtm_tiang' && !editing) { cfg.section = r.section; cfg.layer = r.layer; saveCfg(); }
   if (!editing) ulangCepat(r.kon);
   terakhir = r.id; f = null; $('dForm').close(); refresh();
@@ -460,7 +504,11 @@ function renderCepat() {
   document.querySelectorAll('[data-kon]').forEach(e => e.textContent = kon);
   const r = recs.find(x => x.id === terakhir);
   $('akhir').classList.toggle('kosong', !r);
-  $('akhirTeks').textContent = r ? [r.nama, r.jenis === 'jtm_tiang' ? '' : jenisOf(r.jenis).nama, r.kon.join(', '), r.foto?.length ? r.foto.length + ' foto' : ''].filter(Boolean).join(' · ') : 'Belum ada yang disimpan';
+  const bs = cfg.bersama || []; // penanda tiang bersama di atas koordinat, urut layer (1 = paling atas)
+  $('bersama').hidden = !bs.length || !cfg.penyulang;
+  $('bersama').innerHTML = bs.length ? '<span>Tiang bersama</span>' + [{p: cfg.penyulang, l: cfg.layer}, ...bs].sort((a, b) => a.l - b.l).map(b => `<b>L${b.l} ${esc(b.p)}</b>`).join('') : '';
+  const nb = anggota(r).length - 1;
+  $('akhirTeks').textContent = r ? [r.nama + (nb > 0 ? ` +${nb} penyulang` : ''), r.jenis === 'jtm_tiang' ? '' : jenisOf(r.jenis).nama, r.kon.join(', '), r.foto?.length ? r.foto.length + ' foto' : ''].filter(Boolean).join(' · ') : 'Belum ada yang disimpan';
 }
 document.addEventListener('click', e => {
   const k = e.target.closest('[data-c]')?.dataset.c; if (!k) return;
@@ -479,11 +527,12 @@ function simpanCepat(t, foto) {
   if (Date.now() < kunci) return; // ketukan ganda
   kunci = Date.now() + 1000;
   const now = Date.now(), r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now};
-  recs.push(r); terakhir = r.id; ulangCepat(r.kon);
+  const lain = salinBersama(r);
+  recs.push(r, ...lain); terakhir = r.id; ulangCepat(r.kon);
   $('card').hidden = true; refresh(); navigator.vibrate?.(60);
   $('akhir').classList.remove('baru'); void $('akhir').offsetWidth; $('akhir').classList.add('baru');
-  const tulis = dbDo(s => s.put(r)).catch(e => {
-    recs = recs.filter(x => x !== r); refresh();
+  const tulis = dbDo(s => { [r, ...lain].forEach(x => s.put(x)); }).catch(e => {
+    recs = recs.filter(x => x !== r && !lain.includes(x)); refresh();
     toast(`${r.nama} GAGAL disimpan: ${e?.message || e}`); throw e;
   });
   if (foto) pasangFoto(r, tulis.then(() => foto));
@@ -494,9 +543,25 @@ async function lampirkan(id, blob) {
   await dbDo(s => s.put({id: fid, blob, ...info}), 'foto');
   const r = recs.find(x => x.id === id); if (!r) return;
   siapkanAlamat(fid, Number.isFinite(info.lat) ? info : r); // selagi ada sinyal, supaya cap foto lengkap walau nanti tanpa sinyal
-  r.foto = [...(r.foto || []), fid]; r.ubah = Date.now();
-  if (f?.id === id) { f.foto.push(fid); renderForm(); } // sedang diubah: jangan sampai fotonya tertimpa
-  await dbDo(s => s.put(r)); renderCepat();
+  const semua = anggota(r); // tiang bersama: satu foto untuk semua penyulang di tiang itu
+  for (const x of semua) {
+    x.foto = [...(x.foto || []), fid]; x.ubah = Date.now();
+    if (f?.id === x.id) { f.foto.push(fid); renderForm(); } // sedang diubah: jangan sampai fotonya tertimpa
+  }
+  await dbDo(s => { semua.forEach(x => s.put(x)); }); renderCepat();
+}
+/* ---------- Tiang bersama: satu tiang dipakai beberapa penyulang ----------
+   cfg.bersama = [{u, p, s, l}]: penyulang lain di tiang yang sama (ULP, penyulang, section, layer).
+   Ikut terus sampai dilepas, dan dilepas otomatis di hari baru. Tiap penyulang mendapat baris dan nomor tiang sendiri;
+   baris-baris satu tiang ditandai dengan grup yang sama. */
+const anggota = r => r?.grup ? recs.filter(x => x.grup === r.grup) : r ? [r] : [];
+function salinBersama(r) {
+  const ls = (cfg.bersama || []).filter(b => b.p !== r.penyulang || b.u !== ulpRec(r));
+  if (r.jenis !== 'jtm_tiang') return [];
+  r.dari ??= dariOtomatis(r); // sambung dari tiang sebelumnya (untuk garis di Peta aset)
+  if (!ls.length) return [];
+  r.grup = crypto.randomUUID();
+  return ls.map(b => { const x = {...r, id: crypto.randomUUID(), ulp: b.u, penyulang: b.p, section: b.s, layer: b.l, nama: nextName(b.p, b.u), kon: [...r.kon], foto: [...r.foto]}; x.dari = dariOtomatis(x); return x; });
 }
 function siap() {
   if (!cfg.penyulang) { openCtx(); return false; }
@@ -528,9 +593,9 @@ document.addEventListener('pointermove', e => {
   if (!g.buka) {
     if (Math.abs(e.clientX - g.x) > 24 && Math.abs(e.clientX - g.x) > dy) { geser = null; return; } // gerakan menyamping
     if (dy < 14) return;
-    tahanKlik = Date.now() + 800; asetLain('');
+    tahanKlik = Date.now() + 800; g.membuka = true; asetLain('');
     if (!d.open) { geser = null; return; } // GPS belum siap dsb.: pesannya sudah tampil
-    d.classList.add('ditarik'); g.buka = true; g.h = d.offsetHeight;
+    g.buka = true; g.h = d.offsetHeight;
   }
   g.off = Math.max(0, g.h - dy);
   if (g.lt != null) g.v = (e.clientY - g.ly) / Math.max(1, e.timeStamp - g.lt); // kecepatan, negatif = ke atas
@@ -539,17 +604,51 @@ document.addEventListener('pointermove', e => {
 });
 function lepasGeser(e) {
   const g = geser; if (!g || e.pointerId !== g.id) return; geser = null; if (!g.buka) return;
-  const d = $('dForm'), jadi = e.type === 'pointerup' && (g.off < g.h * .6 || g.v < -.4) && !(g.v > .4);
-  d.classList.remove('ditarik'); d.classList.add('lepas');
-  d.style.transform = `translateY(${jadi ? 0 : g.h}px)`; d.style.setProperty('--tarik', jadi ? 1 : 0);
-  setTimeout(() => {
-    d.classList.remove('lepas'); d.style.transform = ''; d.style.removeProperty('--tarik');
-    if (!jadi && d.open) { if (f) f.dirty = false; d.close(); }
-  }, 230);
+  const jadi = e.type === 'pointerup' && (g.off < g.h * .6 || g.v < -.4) && !(g.v > .4);
+  if (jadi) luncur($('dForm'), 0); else { if (f) f.dirty = false; turunkan($('dForm')); }
 }
 document.addEventListener('pointerup', lepasGeser); document.addEventListener('pointercancel', lepasGeser);
+// Isian bergerak ke posisi y (0 = terbuka penuh), lalu fn dijalankan
+function luncur(d, y, fn) {
+  d.classList.remove('muncul'); d.classList.add('lepas');
+  d.style.transform = `translateY(${y}px)`; d.style.setProperty('--tarik', y ? 0 : 1);
+  setTimeout(() => { d.classList.remove('lepas'); fn?.(); d.style.transform = ''; d.style.removeProperty('--tarik'); }, 230);
+}
+// Menutup isian dengan gerakan turun (tombol Tutup dan geser ke bawah)
+const turunkan = d => d.open && luncur(d, d.offsetHeight, () => d.open && d.close());
+$('dForm').querySelector('[data-close]').onclick = () => turunkan($('dForm'));
+$('dForm').addEventListener('animationend', e => e.target === $('dForm') && $('dForm').classList.remove('muncul'));
+/* Geser isian ke bawah = Tutup. Dari isi yang bergulir, hanya bila sudah di paling atas. */
+{
+  const d = $('dForm'); let t = null;
+  d.addEventListener('touchstart', e => {
+    t = null;
+    if (e.touches.length > 1 || e.target.closest('#kamForm.besar, input, .thumbs')) return; // cubit, ketik, dan geser foto tidak dihitung
+    const db = e.target.closest('.db');
+    t = {x: e.touches[0].clientX, y: e.touches[0].clientY, db, top: !db || db.scrollTop <= 0, tarik: false};
+  }, {passive: true});
+  d.addEventListener('touchmove', e => {
+    if (!t || e.touches.length > 1) { t = null; return; }
+    const dy = e.touches[0].clientY - t.y, dx = e.touches[0].clientX - t.x;
+    if (!t.tarik) {
+      if (!t.top || dy < 10 || Math.abs(dx) > dy) { if (dy < -10 || Math.abs(dx) > 20) t = null; return; } // gulir ke bawah daftar seperti biasa
+      t.tarik = true; t.h = d.offsetHeight; t.y = e.touches[0].clientY; d.classList.remove('muncul');
+    }
+    e.preventDefault();
+    const off = Math.max(0, e.touches[0].clientY - t.y);
+    if (t.lt != null) t.v = (e.touches[0].clientY - t.ly) / Math.max(1, e.timeStamp - t.lt);
+    t.ly = e.touches[0].clientY; t.lt = e.timeStamp; t.off = off;
+    d.style.transform = `translateY(${off}px)`; d.style.setProperty('--tarik', (1 - off / t.h).toFixed(3));
+  }, {passive: false});
+  const selesai = () => {
+    const g = t; t = null; if (!g?.tarik) return;
+    if (g.off > g.h * .3 || g.v > .4) turunkan(d); else luncur(d, 0);
+  };
+  d.addEventListener('touchend', selesai); d.addEventListener('touchcancel', selesai);
+}
 $('akhirUbah').onclick = () => { const r = recs.find(x => x.id === terakhir); if (r) openForm(r, true); };
-$('akhirHapus').onclick = () => { const r = recs.find(x => x.id === terakhir); if (r) hapus(r); };
+$('akhirHapus').onclick = () => { const r = recs.find(x => x.id === terakhir), g = anggota(r); if (g.length > 1) hapusBanyak(g); else if (r) hapus(r); }; // tiang bersama terhapus untuk semua penyulangnya
+$('bersama').onclick = () => { openCtx(); $('hBersama')?.scrollIntoView(); };
 
 /* Titik dari peta */
 const picking = on => { memilih = on; $('pick').innerHTML = on ? ikon('batal') + 'Batal tandai' : ikon('tandai') + 'Tandai di peta'; $('pick').classList.toggle('on', on); $('cross').toggleAttribute('hidden', !on); $('aksiPick').hidden = !on; $('aksi').hidden = on; $('card').hidden = true; if (!on) ikut = true; showLive(); tampilArea(); aturKamera(); };
@@ -719,11 +818,21 @@ function renderCtx() {
   <div class="chips"><button data-k="tambahU">+ ULP lain</button></div><div id="baruU" hidden><label for="uBaru">Nama ULP <small>contoh Lahewa</small></label><div class="row"><input id="uBaru" autocapitalize="words" autocomplete="off"><button data-k="simpanU">Tambahkan</button></div></div>
   ${!cfg.ulp ? '<p>Pilih ULP dulu. Daftar penyulangnya muncul setelah itu.</p>' : `<h3>Penyulang <small>ULP ${esc(cfg.ulp)}</small></h3>${ps.length ? grid('penyulang', ps, cfg.penyulang, 3) : '<p>Belum ada penyulang di ULP ini. Ketuk + Penyulang lain.</p>'}
   <div class="chips"><button data-k="tambah">+ Penyulang lain</button></div><div id="baru" hidden><label for="pBaru">Nama penyulang <small>contoh GMW.06</small></label><div class="row"><input id="pBaru" autocapitalize="characters" autocomplete="off"><button data-k="simpanP">Tambahkan</button></div></div>
-  <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer</h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}`}`;
+  <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer <small>1 = paling atas</small></h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}${cfg.penyulang ? htmlBersama() : ''}`}`;
   $('cT').textContent = wajibPilih ? 'Lokasi kerja hari ini' : 'Lokasi kerja';
   $('cSelesai').textContent = wajibPilih ? 'Mulai' : 'Selesai'; $('cSelesai').disabled = wajibPilih && !cfg.penyulang;
   $('cSelesai').classList.toggle('ajakMulai', wajibPilih && !!cfg.penyulang); // lokasi sudah dipilih: tombol Mulai disorot
   tampilPasang(); renderCepat();
+}
+// Bagian "Tiang bersama" di Lokasi kerja
+let ubahB = -1, tambahB = null;
+function htmlBersama() {
+  const ls = cfg.bersama;
+  return `<h3 id="hBersama">Tiang bersama <small>penyulang lain di tiang yang sama</small></h3>
+  ${ls.length ? '' : '<p><small>Bila tiang juga dipakai penyulang lain, tambahkan di sini. Setiap tiang yang disimpan tercatat untuk semua penyulang itu, dengan nomor tiang, section, dan layer masing-masing. Foto dan konstruksinya sama.</small></p>'}
+  ${ls.map((b, i) => `<div class="bersama"><button data-k="bUbah" data-v="${i}" class="${ubahB === i ? 'on' : ''}" aria-expanded="${ubahB === i}"><b>${esc(b.p)}</b><small>ULP ${esc(b.u)} · Section ${b.s} · Layer ${b.l}</small></button><button data-k="bLepas" data-v="${i}" class="bad">Lepas</button></div>
+    ${ubahB === i ? `<p><small>Section ${esc(b.p)}</small></p>${grid('bS', daftarSection(b.s), b.s, 5)}<p><small>Layer ${esc(b.p)} (1 = paling atas)</small></p>${grid('bL', withCur(LAYER, b.l), b.l, 6)}` : ''}`).join('')}
+  ${tambahB ? `<p><b>Tambah penyulang di tiang ini</b></p>${pilihTujuan(tambahB.u, '', 'b')}<div class="chips"><button data-k="bBatal">Batal</button></div>` : '<div class="chips"><button data-k="bTambah">+ Penyulang di tiang yang sama</button></div>'}`;
 }
 function openCtx() { renderCtx(); if (!$('dCtx').open) $('dCtx').showModal(); }
 // Ganti ULP: penyulang terakhir di ULP itu dipilih lagi, bila ada.
@@ -733,7 +842,7 @@ let wajibPilih = false;
 const hariIni = () => new Date().toLocaleDateString('sv');
 function cekHari() {
   if (wajibPilih || cfg.hari === hariIni()) return;
-  wajibPilih = true; cfg.penyulang = ''; saveCfg();
+  wajibPilih = true; cfg.penyulang = ''; cfg.bersama = []; saveCfg(); // tiang bersama kemarin tidak terbawa
   if (memilih) picking(false);
   openCtx(); drawMarks(); aturKamera();
 }
@@ -766,12 +875,28 @@ $('cB').onclick = e => {
     if (!penyulangUlp(cfg.ulp).includes(p)) daftar.push(p);
     cfg.penyulang = cfg.pUlp[cfg.ulp] = p;
   } else if (k === 'penyulang') cfg.penyulang = cfg.pUlp[cfg.ulp] = v;
+  else if (k === 'bTambah') { tambahB = {u: cfg.ulp}; ubahB = -1; }
+  else if (k === 'bBatal') tambahB = null;
+  else if (k === 'bU') tambahB = {u: v};
+  else if (k === 'bP') {
+    const u = tambahB.u;
+    if (u === cfg.ulp && v === cfg.penyulang) return toast(`${v} sudah menjadi penyulang utama.`);
+    if (cfg.bersama.some(b => b.u === u && b.p === v)) return toast(`${v} sudah ada di tiang bersama.`);
+    const pakai = [cfg.layer, ...cfg.bersama.map(b => b.l)]; let l = 1; while (pakai.includes(l)) l++; // layer kosong berikutnya
+    const akhir = recs.filter(r => r.jenis === 'jtm_tiang' && r.penyulang === v && ulpRec(r) === u).at(-1); // section terakhir penyulang itu
+    cfg.bersama.push({u, p: v, s: akhir?.section || 1, l}); tambahB = null; ubahB = cfg.bersama.length - 1;
+  }
+  else if (k === 'bUbah') ubahB = ubahB === +v ? -1 : +v;
+  else if (k === 'bLepas') { cfg.bersama.splice(+v, 1); ubahB = -1; }
+  else if (k === 'bS') cfg.bersama[ubahB].s = +v;
+  else if (k === 'bL') cfg.bersama[ubahB].l = +v;
   else cfg[k] = +v;
+  cfg.bersama = cfg.bersama.filter(b => b.u !== cfg.ulp || b.p !== cfg.penyulang); // penyulang utama tidak dobel
   saveCfg(); renderCtx(); drawMarks(); aturKamera(); mintaIzin();
 };
 
 /* ---------- Daftar data ---------- */
-let filter = '', filterU = '', filterHari = '', limit = 200;
+let filter = '', filterU = '', filterHari = '', filterTK = false, limit = 200;
 // Hari dicatat = tanggal data dibuat (atau dimuat dari file) di HP ini
 const hariRec = r => new Date(r.buat || r.ubah || 0).toLocaleDateString('sv');
 function labelHari(h) {
@@ -781,7 +906,7 @@ function labelHari(h) {
   const [y, m, d] = h.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('id', {weekday: 'short', day: 'numeric', month: 'short', ...(y !== new Date().getFullYear() && {year: 'numeric'})});
 }
-const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => ulpRec(r) === filterU && (!filter || r.penyulang === filter) && (!filterHari || hariRec(r) === filterHari) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
+const cocok = () => { const q = $('q').value.trim().toLowerCase(); return r => ulpRec(r) === filterU && (!filter || r.penyulang === filter) && (!filterHari || hariRec(r) === filterHari) && (!filterTK || r.tanpaKode) && (!q || [r.nama, r.kode, r.kon.join(', '), r.ket, r.petunjuk, r.lvc, r.vendor, jenisOf(r.jenis).nama].join(' ').toLowerCase().includes(q)); };
 // Mode pilih: pengguna mencentang aset satu per satu untuk dipindah
 let memilihData = false; const dipilih = new Set();
 const sasaranPindah = rows => memilihData ? rows.filter(r => dipilih.has(r.id)) : rows;
@@ -793,7 +918,9 @@ function renderData() {
   if (filterHari && !hs.includes(filterHari)) filterHari = '';
   $('dF').innerHTML = (us.length > 1 ? us.map(u => `<button data-u="${esc(u)}" class="${u === filterU ? 'on' : ''}">ULP ${esc(u)}</button>`).join('') + '<span class="pisah"></span>' : '')
     + (ps.length > 1 ? ['', ...ps].map(p => `<button data-p="${esc(p)}" class="${p === filter ? 'on' : ''}">${esc(p || 'Semua penyulang')}</button>`).join('') : '');
-  $('dH').innerHTML = hs.length > 1 ? ['', ...hs].map(h => `<button data-h="${h}" class="${h === filterHari ? 'on' : ''}">${h ? labelHari(h) : 'Semua hari'}</button>`).join('') : '';
+  const ntk = recs.filter(r => r.tanpaKode && ulpRec(r) === filterU && (!filter || r.penyulang === filter)).length; if (!ntk) filterTK = false;
+  $('dH').innerHTML = (hs.length > 1 ? ['', ...hs].map(h => `<button data-h="${h}" class="${h === filterHari ? 'on' : ''}">${h ? labelHari(h) : 'Semua hari'}</button>`).join('') : '')
+    + (ntk ? `<button data-tk class="${filterTK ? 'on' : ''}">Gardu tanpa kode (${ntk})</button>` : '');
   const rows = recs.filter(cocok()).reverse(), n = sasaranPindah(rows).length;
   $('dXlsx').disabled = $('dKmz').disabled = !rows.length;
   const count = JENIS.map(j => [j.nama, rows.filter(r => r.jenis === j.id).length]).filter(x => x[1]);
@@ -806,10 +933,10 @@ function renderData() {
   $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis), on = dipilih.has(r.id); return `<button data-id="${esc(r.id)}" ${memilihData ? `role="checkbox" aria-checked="${on}"` : ''}>${memilihData ? `<span class="centang${on ? ' on' : ''}" aria-hidden="true"></span>` : ''}<span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r) + (filterHari ? '' : ' · ' + labelHari(hariRec(r))))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
 }
 $('data').onclick = () => { limit = 200; filterU = ''; filterHari = ''; pindahData = null; memilihData = false; dipilih.clear(); renderData(); $('dData').showModal(); };
-$('dH').onclick = e => { const b = e.target.closest('button'); if (!b) return; filterHari = b.dataset.h; limit = 200; renderData(); };
+$('dH').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('tk' in b.dataset) filterTK = !filterTK; else filterHari = b.dataset.h; limit = 200; renderData(); };
 // Yang diekspor = yang sedang tampil di daftar (sesuai ULP, penyulang, dan pencarian).
 for (const [id, fmt] of [['dXlsx', 'xlsx'], ['dKmz', 'kmz']]) $(id).onclick = async e => {
-  const t = Date.now(), cari = $('q').value.trim() || filterHari, u = filterU, p = filter;
+  const t = Date.now(), cari = $('q').value.trim() || filterHari || filterTK, u = filterU, p = filter;
   if (await ekspor(fmt, recsFor(u, p).filter(cocok()), labelFile(u, p), e.currentTarget) && fmt === 'xlsx' && !cari) exported(t, u, p);
 };
 $('q').oninput = () => { limit = 200; renderData(); };
@@ -855,7 +982,11 @@ async function hapusBanyak(rows) {
 async function pindahkan(rows, u, p) {
   let n = parseInt(nextName(p, u).slice(p.length + 1));
   rows.filter(r => r.jenis === 'jtm_tiang' && r.nama.startsWith(r.penyulang + '.')).sort((a, b) => natural(a.nama, b.nama)).forEach(r => { r.nama = `${p}.${String(n++).padStart(2, '0')}`; });
-  const now = Date.now(); rows.forEach(r => { r.ulp = u; r.penyulang = p; r.ubah = now; });
+  const now = Date.now(); rows.forEach(r => {
+    const tk = r.tanpaKode && polaTanpaKode(r.penyulang).test(r.nama) && (r.penyulang !== p || ulpRec(r) !== u);
+    r.ulp = u; r.penyulang = p; r.ubah = now;
+    if (tk) r.nama = namaTanpaKode(p, u); // nama sementara gardu mengikuti penyulang baru
+  });
   await dbDo(s => { rows.forEach(r => s.put(r)); });
   refresh(); toast(`${rows.length} data dipindah ke ${u} · ${p}.`);
 }
@@ -872,21 +1003,51 @@ function recsFor(u, p) {
   const ord = id => JENIS.findIndex(j => j.id === id);
   return recs.filter(r => ulpRec(r) === u && (!p || r.penyulang === p)).sort((a, b) => natural(a.penyulang, b.penyulang) || ord(a.jenis) - ord(b.jenis) || (a.jenis === 'jtm_tiang' ? natural(a.nama, b.nama) : a.buat - b.buat));
 }
-const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.section, r.layer, r.lat, r.lon, r.kon.join(', '), /^\d{4}-\d\d-\d\d$/.test(r.tgl) ? {date: r.tgl} : r.tgl, r.kap, r.jur, r.merk, r.vendor, r.seri, r.ket];
+const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.section, r.layer, r.lat, r.lon, r.kon.join(', '), /^\d{4}-\d\d-\d\d$/.test(r.tgl) ? {date: r.tgl} : r.tgl, r.kap, r.jur, r.merk, r.vendor, r.seri, ketLengkap(r)];
+/* Keterangan gardu di Excel/KMZ berpola tetap supaya bisa disaring dan dimuat kembali:
+   "Gardu Sisip · TANPA KODE · Belum aktif · Petunjuk: … · LVC: … · keterangan lain" (Gardu Eksisting tidak ditulis) */
+const ketLengkap = r => r.jenis === 'jtm_tiang' ? [ketSambung(r), r.ket].filter(Boolean).join(' · ') : r.jenis !== 'jtm_gardu' ? r.ket : [r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
+  r.petunjuk && 'Petunjuk: ' + r.petunjuk, r.lvc && 'LVC: ' + r.lvc, r.ket].filter(Boolean).join(' · ');
+function uraiKet(r) {
+  if (r.jenis === 'jtm_tiang') { // "Sambung dari FK.03.12" atau "Awal jaringan": dicocokkan ke tiangnya setelah semua baris dimuat
+    const sisa = [];
+    for (const b of String(r.ket || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
+      const m = b.match(/^Sambung dari\s+(.+)$/i);
+      if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) r.dari = ''; else sisa.push(b);
+    }
+    r.ket = sisa.join(' · ');
+    return r;
+  }
+  if (r.jenis !== 'jtm_gardu') return r;
+  const sisa = [];
+  for (const b of String(r.ket || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
+    let m;
+    if ((m = b.match(/^Gardu (Eksisting|Sisip|Ompong)$/i))) r.kat = KATEGORI_GARDU.find(k => k.toLowerCase() === m[1].toLowerCase());
+    else if (b.toUpperCase() === TANPA_KODE) r.tanpaKode = true;
+    else if (/^(sudah|belum) aktif$/i.test(b)) r.aktif = /^sudah/i.test(b);
+    else if ((m = b.match(/^Petunjuk:\s*(.*)$/i))) r.petunjuk = m[1];
+    else if ((m = b.match(/^LVC:\s*(.*)$/i))) r.lvc = m[1];
+    else sisa.push(b);
+  }
+  if (!r.kode && polaTanpaKode(r.penyulang).test(r.nama)) r.tanpaKode = true;
+  if (r.tanpaKode) r.aktif = !!r.aktif;
+  r.ket = sisa.join(' · ');
+  return r;
+}
 function namaFile(awal, ext, label) {
   const d = new Date(), tgl = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
   return `${awal} ${label} ${tgl}.${ext}`;
 }
-async function makeFile(fmt, daftar, p, lapor = () => {}) {
+async function makeFile(fmt, daftar, p, lapor = () => {}, garis) {
   const nama = namaFile(fmt === 'zip' ? 'Foto aset' : fmt === 'xlsx' ? 'template-aset' : 'Aset JTM', fmt, p), judul = nama.slice(0, -fmt.length - 1);
-  const isi = fmt === 'kmz' ? await buatKmz(daftar, judul, lapor) : fmt === 'gpx' ? buatGpx(daftar, judul) : fmt === 'zip' ? await fotoZip(daftar, lapor)
+  const isi = fmt === 'kmz' ? await buatKmz(daftar, judul, lapor, garis) : fmt === 'gpx' ? buatGpx(daftar, judul) : fmt === 'zip' ? await fotoZip(daftar, lapor)
     : writeXlsx(daftar.map(toRow), await fotoExcel(daftar, lapor), !cfg.fotoSel);
   return new File([isi], nama, {type: isi.type});
 }
-async function ekspor(fmt, daftar, p, b) { // b: tombol yang ditekan, menampilkan kemajuan
+async function ekspor(fmt, daftar, p, b, garis) { // b: tombol yang ditekan, menampilkan kemajuan; garis: jaringan untuk KMZ
   const isi = b.innerHTML; b.disabled = true;
   try {
-    const file = await makeFile(fmt, daftar, p, (i, n) => { b.textContent = `Foto ${i} dari ${n}`; });
+    const file = await makeFile(fmt, daftar, p, (i, n) => { b.textContent = `Foto ${i} dari ${n}`; }, garis);
     unduh(file, file.name); bagikan(file); return true;
   } catch (x) { toast('Gagal membuat file. ' + (x?.message || '')); return false; }
   finally { b.disabled = false; b.innerHTML = isi; }
@@ -956,7 +1117,7 @@ function dariBaris(o) {
   r.ulp = cfg.ulp && penyulangUlp(cfg.ulp).includes(r.penyulang) ? cfg.ulp : ulpDari(r.penyulang, cfg.ulp || 'Gunungsitoli'); // NS.03 dll. masuk ke ULP yang sedang dipilih
   const lama = r.penyulang.replace('.', ''); // nama lama "GST03.01" disamakan dengan penyulang "GST.03"
   if (r.jenis === 'jtm_tiang' && r.nama.startsWith(lama + '.')) r.nama = r.penyulang + r.nama.slice(lama.length);
-  return r;
+  return uraiKet(r); // kategori, tanpa kode, petunjuk, LVC kembali ke isiannya masing-masing
 }
 // Jenis aset ditebak dari kata pertama yang dikenali; bila tidak ada, dianggap tiang.
 const TEBAK = [[/\bfco\b[^\n]*\blat/i, 'jtm_fco_lat'], [/\bfco\b/i, 'jtm_fco_jar'], [/\blbs\s*-?\s*m(otori[sz]ed)?\b/i, 'jtm_lbsm'], [/\blbs\b/i, 'jtm_lbs'], [/\brec(loser)?\b/i, 'jtm_recloser'], [/\bds\b/i, 'jtm_ds'],
@@ -1132,8 +1293,14 @@ async function importFile(file, lapor = () => {}) {
     delete r.fotoN;
   }
   const baru = add.map(([r]) => r);
-  if (baru.length) await dbDo(s => { baru.forEach(r => s.put(r)); });
-  recs.push(...baru); refresh();
+  recs.push(...baru);
+  for (const r of baru) if (r.dariNama !== undefined) { // sambungan cabang dari Excel
+    const a = recs.find(x => x.jenis === 'jtm_tiang' && x.penyulang === r.penyulang && ulpRec(x) === ulpRec(r) && x.nama === r.dariNama);
+    if (a && a !== r) r.dari = a.id; else r.ket = ['Sambung dari ' + r.dariNama, r.ket].filter(Boolean).join(' · ');
+    delete r.dariNama;
+  }
+  if (baru.length) await dbDo(s => { baru.forEach(r => s.put(r)); }).catch(e => { recs = recs.filter(r => !baru.includes(r)); throw e; });
+  refresh();
   if (map && baru.length) map.fitBounds(baru.map(r => [r.lat, r.lon]), {padding: [30, 30], maxZoom: 18});
   return {add: baru.length, skip, bad, tanpaGps, foto: baru.reduce((s, r) => s + r.foto.length, 0)};
 }
@@ -1192,7 +1359,7 @@ async function mintaIzin() {
 });
 
 /* ---------- Mulai ---------- */
-document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+document.querySelectorAll('[data-close]').forEach(b => b.onclick ||= () => b.closest('dialog').close()); // Tutup isian aset sudah punya gerakan turun sendiri
 function refresh() { renderCtx(); drawMarks(); if ($('dData').open) renderData(); if ($('dExp').open) renderExp(); }
 (async () => {
   initMap();

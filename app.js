@@ -12,7 +12,7 @@ const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3,4];
 // kode, nama, singkatan di peta, warna, kode di Excel (bila berbeda). Urutan ini dipakai di "Aset lain".
 const JENIS = [
   ['jtm_tiang','Tiang','T','#14181f'],
-  ['jtm_trafo','Trafo','TRF','#0b5fd0'],
+  ['jtm_gardu','Gardu','GRD','#0b5fd0'],
   ['jtm_fco_jar','FCO HAR','FCO','#c62828'],
   ['jtm_fco_lat','FCO Lateral','FCOL','#c62828','jtm_fco_jar'],
   ['jtm_lbs','LBS','LBS','#c62828'],
@@ -23,8 +23,9 @@ const JENIS = [
   ['jtm_gsw','GSW','GSW','#00695c'],
   ['jtm_fiohl','FIOHL','FI','#00695c'],
   ['jtm_pmcb','PMCB','PMCB','#c62828'],
-  ['jtm_gardu','Gardu','GRD','#0b5fd0'],
-  ['jtm_gh','GH','GH','#6b3fa0']
+  ['jtm_trafo','Trafo','TRF','#0b5fd0'],
+  ['jtm_gh','GH','GH','#6b3fa0'],
+  ['jtm_gi','GI','GI','#6b3fa0']
 ].map(([id, nama, kode, warna, excel = id]) => ({id, nama, kode, warna, excel}));
 const BERGARDU = ['jtm_trafo','jtm_gardu']; // jenis yang punya kode gardu dan kapasitas
 const BERJURUSAN = ['jtm_gardu'];           // jenis yang ditanya jumlah jurusannya
@@ -47,6 +48,23 @@ const IKON = {
   batal: '<path d="M6 6l12 12M18 6L6 18"/>',
   balik: '<path d="M4 9a8 8 0 0 1 14-3l2 2M20 3v5h-5M20 15a8 8 0 0 1-14 3l-2-2M4 21v-5h5"/>',
   trafo: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  // Simbol jenis aset (tombol depan dan pilihan Aset lain)
+  jtm_tiang: '<path d="M12 3v18M5 7h14M8 7l4 4 4-4M8 21h8"/>',
+  jtm_gardu: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M13 6l-3.500 6h5L11 18"/>',
+  dua: '<path d="M7 3v18M17 3v18M3 7h18M7 11h10M4 21h6M14 21h6"/>',
+  jtm_fco_jar: '<path d="M12 2v3M12 19v3M10 5h4M10 19h4"/><rect x="9.500" y="6" width="5" height="12" rx="1.500" transform="rotate(18 12 12)"/>',
+  jtm_fco_lat: '<path d="M9 2v3M9 19v3M7 5h4M7 19h4M14 15h7M18 12l3 3-3 3"/><rect x="6.500" y="6" width="5" height="12" rx="1.500" transform="rotate(18 9 12)"/>',
+  jtm_lbs: '<path d="M2 16h5M17 16h5M7 16l9-7"/><circle cx="7" cy="16" r="1.500"/><circle cx="17" cy="16" r="1.500"/>',
+  jtm_lbsm: '<path d="M2 18h5M17 18h5M7 18l9-6"/><circle cx="7" cy="18" r="1.500"/><circle cx="17" cy="18" r="1.500"/><circle cx="17" cy="6" r="4"/><path d="M15.500 7.500V4.800l1.500 1.700 1.500-1.700v2.700"/>',
+  jtm_ds: '<path d="M2 16h5M17 16h5M7 16l8-8M17 13v6"/><circle cx="7" cy="16" r="1.500"/>',
+  jtm_recloser: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M16.500 12a4.500 4.500 0 1 1-1.300-3.200M16 5.500v3.500h-3.500"/>',
+  jtm_penangkal_petir: '<path d="M13 2L5 13h6l-1 9 8-12h-6z"/>',
+  jtm_gsw: '<path d="M2 5h20M12 5v9M6 14h12M8.500 17.500h7M11 21h2"/>',
+  jtm_fiohl: '<path d="M2 4h20M12 4v4"/><circle cx="12" cy="14" r="6"/><path d="M12 11v3.500M12 17.500v.01"/>',
+  jtm_pmcb: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 15h3l4-5M15 15h1"/><circle cx="11" cy="15" r="1"/>',
+  jtm_trafo: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  jtm_gh: '<path d="M3 21V10l9-6 9 6v11M3 21h18M9 21v-6h6v6M11 8l-1.500 2.500h3L11 13"/>',
+  jtm_gi: '<path d="M2 21h20M4 21V11h7v10M13 21V5h7v16M6 14h3M6 17h3M15 8h3M15 11h3M15 14h3M15 17h3"/>',
   lain: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><path d="M17.500 14v7M14 17.500h7"/>',
   data: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   ekspor: '<path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/>',
@@ -154,17 +172,24 @@ function initMap() {
   map.attributionControl.setPrefix(false).setPosition('bottomleft');
   layers = {
     osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: '© OpenStreetMap'}),
-    sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 17, crossOrigin: 'anonymous', attribution: 'Citra © Esri'})
+    sat: L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 17, crossOrigin: 'anonymous', attribution: 'Citra © Esri'})
   };
+  // Hybrid: citra satelit ditambah nama jalan dan nama tempat
+  layers.hyb = L.layerGroup([L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 17, crossOrigin: 'anonymous', attribution: 'Citra dan label © Esri'}),
+    ...['Reference/World_Transportation', 'Reference/World_Boundaries_and_Places'].map(n => L.tileLayer(ESRI + n + '/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 17, crossOrigin: 'anonymous'}))]);
   marks = L.layerGroup().addTo(map); labels = L.layerGroup().addTo(map);
   setBase(); map.on('moveend', () => { drawLabels(); if (memilih) tampilArea(); }); map.on('move', () => memilih && showLive()); map.on('dragstart', () => ikut = false);
   const far = () => $('map').classList.toggle('far', map.getZoom() < 17); map.on('zoomend', far); far();
-  $('base').onclick = () => { cfg.base = cfg.base === 'osm' ? 'sat' : 'osm'; saveCfg(); setBase(); };
+  $('base').onclick = () => { cfg.base = BERIKUT[cfg.base] || 'osm'; saveCfg(); setBase(); };
   $('loc').onclick = () => pos ? (ikut = true, center()) : toast(gpsErr || 'Sedang mencari sinyal GPS…');
 }
+// Tombol peta berganti urut: Peta jalan → Satelit → Hybrid → Peta jalan. Tulisan tombol = tampilan berikutnya.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const BERIKUT = {osm: 'sat', sat: 'hyb', hyb: 'osm'}, NAMA_BASE = {osm: ['peta', 'Peta jalan'], sat: ['satelit', 'Satelit'], hyb: ['satelit', 'Hybrid']};
 function setBase() {
+  if (!layers[cfg.base]) cfg.base = 'osm';
   for (const k in layers) k === cfg.base ? layers[k].addTo(map) : layers[k].remove();
-  $('base').innerHTML = cfg.base === 'osm' ? ikon('satelit') + 'Satelit' : ikon('peta') + 'Peta jalan';
+  const [i, t] = NAMA_BASE[BERIKUT[cfg.base]]; $('base').innerHTML = ikon(i) + t;
 }
 const center = () => map && pos && map.setView([pos.lat, pos.lon], Math.max(map.getZoom(), 18));
 function drawMe() {
@@ -201,7 +226,7 @@ function drawLabels() {
 }
 
 /* ---------- Kartu aset terpilih ---------- */
-const CEPAT = ['jtm_trafo','jtm_fco_jar','jtm_lbs'];
+const CEPAT = ['jtm_gardu','jtm_fco_jar','jtm_lbs'];
 const ringkas = r => [jenisOf(r.jenis).nama, r.kon.join(', '), r.kap && r.kap + ' kVA', 'Section ' + r.section, r.foto?.length && r.foto.length + ' foto'].filter(Boolean).join(' · ');
 function showCard(r) {
   $('card').hidden = false;
@@ -236,9 +261,10 @@ function openForm(r, edit) {
 const konKurang = s => s.dua && s.kon.length < 2;
 const konTombol = (s, tombol, daftar) => daftar.map(k => {
   const n = s.kon.filter(x => x === k).length;
-  return `<button ${tombol(k)} class="${n ? 'on' : ''}" aria-pressed="${!!n}">${esc(k)}${n > 1 ? '×2' : ''}</button>`;
+  // 2P menunggu tiang kedua: tombol yang masih bisa dipilih berdenyut pelan
+  return `<button ${tombol(k)} class="${n ? 'on' : konKurang(s) ? 'siapPilih' : ''}" aria-pressed="${!!n}">${esc(k)}${n > 1 ? '×2' : ''}</button>`;
 }).join('');
-const duaTombol = (s, tombol) => `<button ${tombol('dua')} class="${konKurang(s) ? 'kedip' : s.dua ? 'on' : ''}" aria-pressed="${!!s.dua}" aria-label="2P, tiang double pole">2P</button>`;
+const duaTombol = (s, tombol) => `<button ${tombol('dua')} class="duaP${s.dua ? ' on' : ''}" aria-pressed="${!!s.dua}" aria-label="2P, tiang double pole">${ikon('dua')}2P</button>`;
 const konHTML = (s, tombol) => konTombol(s, tombol, [...new Set([...KONSTRUKSI, ...s.kon])]) + duaTombol(s, tombol);
 // 2P memakai dua ketukan terakhir: C1 lalu C2 = C1,C2; ketuk C2 sekali lagi = C2,C2.
 function tekanKon(s, k) {
@@ -273,10 +299,10 @@ function renderForm() {
   const lewat = f.acc > 15 ? `<br><span class="warn">Akurasi rendah, coba perbarui GPS</span>` : '';
   $('fB').innerHTML = `
   <div class="pos"><div>${f.lat.toFixed(7)}, ${f.lon.toFixed(7)}<br><small>${f.menumpang ? 'Titik sama dengan ' + esc(f.menumpang) : f.acc != null ? 'Akurasi GPS ±' + Math.round(f.acc) + ' m' : 'Titik dari peta atau file'}</small>${lewat}</div><button data-k="gps">${f.menumpang ? 'Pakai GPS' : 'Perbarui GPS'}</button></div>
-  ${f.ringkas ? '<div class="chips"><button data-k="ganti">Ganti jenis aset</button></div>' : `<h3>Jenis aset</h3><div class="g jenis">${JENIS.map(x => `<button data-k="jenis" data-v="${x.id}" class="${x.id === f.jenis ? 'on' : ''}" aria-pressed="${x.id === f.jenis}">${x.nama}</button>`).join('')}</div>`}
+  ${f.ringkas ? '<div class="chips"><button data-k="ganti">Ganti jenis aset</button></div>' : `<h3>Jenis aset</h3><div class="g jenis">${JENIS.map(x => `<button data-k="jenis" data-v="${x.id}" class="${x.id === f.jenis ? 'on' : ''}" aria-pressed="${x.id === f.jenis}">${IKON[x.id] ? ikon(x.id) : ''}${x.nama}</button>`).join('')}</div>`}
   ${editing ? `<h3>Penyulang <small>ULP ${esc(f.ulp)} · ${esc(f.penyulang || 'belum dipilih')}</small></h3>${f.pindah ? pilihTujuan(f.ulp, f.penyulang, 'f') : '<div class="chips"><button data-k="pindah">Pindah penyulang</button></div>'}` : ''}
   ${!j ? '' : `
-  ${gardu ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
+  ${gardu ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') + `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', withCur(JURUSAN, f.jur), f.jur, 4)}` : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
   ${kon}
   ${fotoForm()}
@@ -309,6 +335,7 @@ $('fB').addEventListener('click', e => {
     if (v === 'jtm_tiang' && !f.nama) f.nama = nextName(f.penyulang, ulpRec(f));
   }
   else if (k === 'kon') tekanKon(f, v);
+  else if (k === 'pole') { if (f.dua !== (v === '2')) tekanKon(f, 'dua'); } // 2 pole = 2P: konstruksi tiang kedua dipilih di bawah
   else if (k === 'gps') {
     if (!gpsFresh()) return toast(gpsErr || 'Sinyal GPS belum didapat.');
     Object.assign(f, {lat: +pos.lat.toFixed(7), lon: +pos.lon.toFixed(7), acc: pos.acc, menumpang: ''});
@@ -359,7 +386,7 @@ async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   kunci = Date.now() + 1000; navigator.vibrate?.(60); // ketukan ganda tidak tembus ke tombol di layar depan
   const i = recs.findIndex(x => x.id === r.id); i < 0 ? recs.push(r) : recs[i] = r;
   if (r.jenis === 'jtm_tiang' && !editing) { cfg.section = r.section; cfg.layer = r.layer; saveCfg(); }
-  if (!editing) cepat = {kon: [KON_AWAL], dua: false};
+  if (!editing) ulangCepat(r.kon);
   terakhir = r.id; f = null; $('dForm').close(); refresh();
   if (foto) pasangFoto(r, foto);
 }
@@ -400,6 +427,9 @@ $('dForm').addEventListener('close', () => {
 
 /* ---------- Simpan cepat: satu ketukan atau satu jepretan ---------- */
 const KON_AWAL = 'C1';        // konstruksi yang paling sering; kembali ke sini setelah setiap simpan
+const KON_AWAL_B = 'B1';      // pilihan awal selama baris B terbuka
+// Setelah menyimpan: tiang B membiarkan baris B terbuka (pilihan B1); selain itu baris B ditutup dan kembali ke C1.
+function ulangCepat(kon) { if (bukaB && !kon.some(k => k[0] === 'B')) bukaB = false; cepat = {kon: [bukaB ? KON_AWAL_B : KON_AWAL], dua: false}; }
 const JARAK_TIANG = 15;       // meter; "Aset lain" menempel ke tiang terdekat dalam jarak ini
 let cepat = {kon: [KON_AWAL], dua: false}, memilih = false, terakhir = '', kunci = 0, bukaB = false;
 
@@ -418,10 +448,14 @@ function showLive() {
 function renderCepat() {
   // Konstruksi B jarang dipakai: tersembunyi di balik tombol "B ^", yang menyala selama kelompok B terbuka
   const t = k => `data-c="${k}"`;
-  $('konpad').innerHTML = konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] !== 'B')) +
+  $('konpad').innerHTML = '<button data-c="gardu" class="trafo">' + ikon('jtm_gardu') + 'Gardu</button>' +
     `<button data-c="panah" class="${bukaB ? 'on' : ''}" aria-expanded="${bukaB}" aria-controls="konB" aria-label="${bukaB ? 'Sembunyikan' : 'Tampilkan'} B1 sampai B11">B${ikon(bukaB ? 'turun' : 'naik')}</button>` +
-    duaTombol(cepat, t) + '<button data-c="trafo" class="trafo">' + ikon('trafo') + 'Trafo</button>';
-  $('konB').hidden = !bukaB; $('konB').innerHTML = konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] === 'B'));
+    konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] !== 'B')) + duaTombol(cepat, t);
+  $('konB').innerHTML = konTombol(cepat, t, KONSTRUKSI.filter(k => k[0] === 'B'));
+  if ($('konB').hidden === bukaB) { // buka dan tutup baris B dengan gerakan
+    $('konB').classList.remove('masuk'); $('konB').hidden = !bukaB;
+    if (bukaB) { void $('konB').offsetWidth; $('konB').classList.add('masuk'); }
+  }
   const kon = cepat.kon.join(', ') + (konKurang(cepat) ? ' + …' : '');
   document.querySelectorAll('[data-kon]').forEach(e => e.textContent = kon);
   const r = recs.find(x => x.id === terakhir);
@@ -430,8 +464,12 @@ function renderCepat() {
 }
 document.addEventListener('click', e => {
   const k = e.target.closest('[data-c]')?.dataset.c; if (!k) return;
-  if (k === 'trafo') return asetLain('jtm_trafo');
-  if (k === 'panah') { bukaB = !bukaB; return renderCepat(); }
+  if (k === 'gardu') return asetLain('jtm_gardu');
+  if (k === 'panah') { // baris B terbuka: B1 langsung terpilih; tertutup: kembali ke C1
+    bukaB = !bukaB;
+    if (!cepat.dua) cepat = {kon: [bukaB ? KON_AWAL_B : KON_AWAL], dua: false}; // 2P yang sedang dipilih tidak diganggu
+    return renderCepat();
+  }
   tekanKon(cepat, k); renderCepat();
 });
 const konSiap = () => !konKurang(cepat) || (toast('2P aktif: pilih konstruksi tiang kedua dulu.'), false);
@@ -441,7 +479,7 @@ function simpanCepat(t, foto) {
   if (Date.now() < kunci) return; // ketukan ganda
   kunci = Date.now() + 1000;
   const now = Date.now(), r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now};
-  recs.push(r); terakhir = r.id; cepat = {kon: [KON_AWAL], dua: false};
+  recs.push(r); terakhir = r.id; ulangCepat(r.kon);
   $('card').hidden = true; refresh(); navigator.vibrate?.(60);
   $('akhir').classList.remove('baru'); void $('akhir').offsetWidth; $('akhir').classList.add('baru');
   const tulis = dbDo(s => s.put(r)).catch(e => {
@@ -479,6 +517,37 @@ function asetLain(jenis) {
   if (d <= JARAK_TIANG) openForm({lat: tiang.lat, lon: tiang.lon, acc: tiang.acc, section: tiang.section, layer: tiang.layer, ...(diubah ? pilihan : {kon: [...tiang.kon]}), jenis, menumpang: tiang.nama});
   else openForm({...t, ...pilihan, jenis});
 }
+/* Geser panel bawah ke atas: isian Aset lain ikut naik mengikuti jari.
+   Dilepas setelah naik lebih dari 40% (atau dikibas ke atas) = terbuka; selain itu turun lagi dan batal. */
+let geser = null, tahanKlik = 0;
+document.querySelector('footer').addEventListener('pointerdown', e => { if (e.isPrimary && !$('dForm').open) geser = {x: e.clientX, y: e.clientY, id: e.pointerId}; });
+document.querySelector('footer').addEventListener('click', e => { if (Date.now() < tahanKlik) { e.stopPropagation(); e.preventDefault(); } }, true); // jari yang menggeser tidak ikut menekan tombol
+document.addEventListener('pointermove', e => {
+  const g = geser; if (!g || e.pointerId !== g.id) return;
+  const dy = g.y - e.clientY, d = $('dForm');
+  if (!g.buka) {
+    if (Math.abs(e.clientX - g.x) > 24 && Math.abs(e.clientX - g.x) > dy) { geser = null; return; } // gerakan menyamping
+    if (dy < 14) return;
+    tahanKlik = Date.now() + 800; asetLain('');
+    if (!d.open) { geser = null; return; } // GPS belum siap dsb.: pesannya sudah tampil
+    d.classList.add('ditarik'); g.buka = true; g.h = d.offsetHeight;
+  }
+  g.off = Math.max(0, g.h - dy);
+  if (g.lt != null) g.v = (e.clientY - g.ly) / Math.max(1, e.timeStamp - g.lt); // kecepatan, negatif = ke atas
+  g.ly = e.clientY; g.lt = e.timeStamp;
+  d.style.transform = `translateY(${g.off}px)`; d.style.setProperty('--tarik', (1 - g.off / g.h).toFixed(3));
+});
+function lepasGeser(e) {
+  const g = geser; if (!g || e.pointerId !== g.id) return; geser = null; if (!g.buka) return;
+  const d = $('dForm'), jadi = e.type === 'pointerup' && (g.off < g.h * .6 || g.v < -.4) && !(g.v > .4);
+  d.classList.remove('ditarik'); d.classList.add('lepas');
+  d.style.transform = `translateY(${jadi ? 0 : g.h}px)`; d.style.setProperty('--tarik', jadi ? 1 : 0);
+  setTimeout(() => {
+    d.classList.remove('lepas'); d.style.transform = ''; d.style.removeProperty('--tarik');
+    if (!jadi && d.open) { if (f) f.dirty = false; d.close(); }
+  }, 230);
+}
+document.addEventListener('pointerup', lepasGeser); document.addEventListener('pointercancel', lepasGeser);
 $('akhirUbah').onclick = () => { const r = recs.find(x => x.id === terakhir); if (r) openForm(r, true); };
 $('akhirHapus').onclick = () => { const r = recs.find(x => x.id === terakhir); if (r) hapus(r); };
 
@@ -653,6 +722,7 @@ function renderCtx() {
   <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer</h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}`}`;
   $('cT').textContent = wajibPilih ? 'Lokasi kerja hari ini' : 'Lokasi kerja';
   $('cSelesai').textContent = wajibPilih ? 'Mulai' : 'Selesai'; $('cSelesai').disabled = wajibPilih && !cfg.penyulang;
+  $('cSelesai').classList.toggle('ajakMulai', wajibPilih && !!cfg.penyulang); // lokasi sudah dipilih: tombol Mulai disorot
   tampilPasang(); renderCepat();
 }
 function openCtx() { renderCtx(); if (!$('dCtx').open) $('dCtx').showModal(); }
@@ -730,8 +800,8 @@ function renderData() {
   $('dS').textContent = rows.length ? count.map(([n, c]) => `${c} ${n}`).join(', ') : recs.length ? 'Tidak ada data yang cocok.' : 'Belum ada data. Tekan Foto atau Simpan untuk mencatat aset pertama.';
   const semua = rows.length && rows.every(r => dipilih.has(r.id));
   $('dP').innerHTML = !rows.length ? '' : pindahData ? `<h3>Pindahkan ${n} data ke</h3>${pilihTujuan(pindahData.u, pindahData.p, 'm')}<div class="row" style="margin-top:12px"><button data-k="mBatal">Batal</button><button class="go" data-k="mOk" ${pindahData.p ? '' : 'disabled'}>Pindahkan</button></div>`
-    : memilihData ? `<p class="pilihInfo"><b>${n} dipilih.</b> Ketuk aset di daftar untuk memilih atau membatalkan.</p><div class="chips"><button data-k="mSemua">${semua ? 'Kosongkan pilihan' : `Pilih semua (${rows.length})`}</button><button data-k="mSelesai">Batal pilih</button><button class="go" data-k="mBuka" ${n ? '' : 'disabled'}>Pindahkan ${n} data</button></div>`
-    : `<div class="chips"><button data-k="mBuka">Pindahkan ${rows.length} data ke penyulang lain</button><button data-k="mPilih">Pilih beberapa</button></div>`;
+    : memilihData ? `<p class="pilihInfo"><b>${n} dipilih.</b> Ketuk aset di daftar untuk memilih atau membatalkan.</p><div class="chips"><button data-k="mSemua">${semua ? 'Kosongkan pilihan' : `Pilih semua (${rows.length})`}</button><button data-k="mSelesai">Batal pilih</button><button class="go" data-k="mBuka" ${n ? '' : 'disabled'}>Pindahkan ${n} data</button><button class="bad" data-k="hHapus" ${n ? '' : 'disabled'}>Hapus ${n} data</button></div>`
+    : `<div class="chips"><button data-k="mBuka">Pindahkan ${rows.length} data ke penyulang lain</button><button data-k="mPilih">Pilih beberapa</button><button class="bad" data-k="hHapus">Hapus ${rows.length} data</button></div>`;
   $('dL').classList.toggle('memilih', memilihData);
   $('dL').innerHTML = rows.slice(0, limit).map(r => { const j = jenisOf(r.jenis), on = dipilih.has(r.id); return `<button data-id="${esc(r.id)}" ${memilihData ? `role="checkbox" aria-checked="${on}"` : ''}>${memilihData ? `<span class="centang${on ? ' on' : ''}" aria-hidden="true"></span>` : ''}<span class="pin" style="background:${j.warna}">${esc(j.kode)}</span><span><b>${esc(r.nama || '(tanpa nama)')}</b><small>${esc(r.penyulang + ' · ' + ringkas(r) + (filterHari ? '' : ' · ' + labelHari(hariRec(r))))}</small></span></button>`; }).join('') + (rows.length > limit ? `<button data-more>Tampilkan lebih banyak (${rows.length - limit} lagi)</button>` : '');
 }
@@ -754,6 +824,11 @@ $('dP').onclick = async e => {
   else if (k === 'mPilih') { memilihData = true; dipilih.clear(); }
   else if (k === 'mSelesai') { memilihData = false; dipilih.clear(); }
   else if (k === 'mSemua') { const rows = recs.filter(cocok()); if (rows.every(r => dipilih.has(r.id))) dipilih.clear(); else rows.forEach(r => dipilih.add(r.id)); }
+  else if (k === 'hHapus') {
+    const rows = sasaranPindah(recs.filter(cocok())), nf = rows.reduce((s, r) => s + (r.foto?.length || 0), 0);
+    if (!rows.length || !confirm(`Hapus ${rows.length} data${nf ? ` beserta ${nf} fotonya` : ''}? Masih bisa diurungkan selama beberapa detik setelahnya.`)) return;
+    await hapusBanyak(rows); memilihData = false; dipilih.clear();
+  }
   else if (k === 'mU') pindahData = {u: v, p: ''};
   else if (k === 'mP') pindahData.p = v;
   else if (k === 'mOk') {
@@ -764,6 +839,19 @@ $('dP').onclick = async e => {
   }
   renderData();
 };
+// Hapus sekaligus. Fotonya baru dibuang setelah waktu Urungkan habis (atau saat aplikasi dibuka lagi).
+let buangFotoT;
+async function hapusBanyak(rows) {
+  const ids = new Set(rows.map(r => r.id));
+  try { await dbDo(s => { rows.forEach(r => s.delete(r.id)); }); } catch { return toast('Gagal menghapus.'); }
+  recs = recs.filter(r => !ids.has(r.id)); refresh();
+  clearTimeout(buangFotoT); buangFotoT = setTimeout(() => bersihkanFoto(f).catch(() => {}), 9000);
+  toast(`${rows.length} data dihapus.`, 'Urungkan', async () => {
+    clearTimeout(buangFotoT);
+    await dbDo(s => { rows.forEach(r => s.put(r)); }); recs.push(...rows); recs.sort((a, b) => a.buat - b.buat); refresh();
+    toast(`${rows.length} data dikembalikan.`);
+  });
+}
 async function pindahkan(rows, u, p) {
   let n = parseInt(nextName(p, u).slice(p.length + 1));
   rows.filter(r => r.jenis === 'jtm_tiang' && r.nama.startsWith(r.penyulang + '.')).sort((a, b) => natural(a.nama, b.nama)).forEach(r => { r.nama = `${p}.${String(n++).padStart(2, '0')}`; });
@@ -872,7 +960,7 @@ function dariBaris(o) {
 }
 // Jenis aset ditebak dari kata pertama yang dikenali; bila tidak ada, dianggap tiang.
 const TEBAK = [[/\bfco\b[^\n]*\blat/i, 'jtm_fco_lat'], [/\bfco\b/i, 'jtm_fco_jar'], [/\blbs\s*-?\s*m(otori[sz]ed)?\b/i, 'jtm_lbsm'], [/\blbs\b/i, 'jtm_lbs'], [/\brec(loser)?\b/i, 'jtm_recloser'], [/\bds\b/i, 'jtm_ds'],
-  [/\b(la|arrester|penangkal petir)\b/i, 'jtm_penangkal_petir'], [/\bgsw\b/i, 'jtm_gsw'], [/\bfiohl\b/i, 'jtm_fiohl'], [/\bpmcb\b/i, 'jtm_pmcb'], [/\bgh\b|gardu hubung/i, 'jtm_gh'], [/\b(trafo|trf)\b/i, 'jtm_trafo'], [/\bgardu\b/i, 'jtm_gardu']];
+  [/\b(la|arrester|penangkal petir)\b/i, 'jtm_penangkal_petir'], [/\bgsw\b/i, 'jtm_gsw'], [/\bfiohl\b/i, 'jtm_fiohl'], [/\bpmcb\b/i, 'jtm_pmcb'], [/\bgh\b|gardu hubung/i, 'jtm_gh'], [/\bgi\b|gardu induk/i, 'jtm_gi'], [/\b(trafo|trf|gardu)\b/i, 'jtm_gardu']]; // trafo dengan kode gardu di lapangan = gardu
 function tebakJenis(teks) {
   let jenis = 'jtm_tiang', di = Infinity;
   for (const [re, j] of TEBAK) { const m = teks.match(re); if (m && m.index < di) { di = m.index; jenis = j; } }
@@ -1115,6 +1203,11 @@ function refresh() { renderCtx(); drawMarks(); if ($('dData').open) renderData()
     const ubah = recs.filter(r => jenisDari(r.jenis, r.nama) !== r.jenis); ubah.forEach(r => r.jenis = 'jtm_fco_lat');
     if (ubah.length) dbDo(s => { ubah.forEach(r => s.put(r)); }).catch(() => {});
     cfg.fcoLateral = true; saveCfg();
+  }
+  if (!cfg.trafoGardu) { // sekali saja: yang dulu dicatat lewat tombol Trafo sebenarnya gardu
+    const ubah = recs.filter(r => r.jenis === 'jtm_trafo'); ubah.forEach(r => r.jenis = 'jtm_gardu');
+    if (ubah.length) dbDo(s => { ubah.forEach(r => s.put(r)); }).catch(() => {});
+    cfg.trafoGardu = true; saveCfg();
   }
   const draf = bacaDraf();
   bersihkanFoto(draf?.f).catch(() => {});

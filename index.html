@@ -75,6 +75,28 @@ footer{position:relative}
 .g .plus{font-size:24px;font-weight:700}
 .kedip{background:var(--go);border-color:var(--ink);animation:kedip .9s step-end infinite}
 @keyframes kedip{50%{background:var(--ink);color:#fff}}
+/* 2P aktif: tombol konstruksi yang bisa dipilih berdenyut pelan */
+.siapPilih{border-color:#b38f00;animation:denyut 1.1s ease-in-out infinite}
+@keyframes denyut{50%{background:#ffe680}}
+.duaP{display:flex;align-items:center;justify-content:center;gap:2px}
+.kongrid .duaP .ik{width:17px;height:17px;stroke-width:2.2}
+/* Panel bawah bisa digeser ke atas untuk membuka Aset lain */
+footer{touch-action:none}
+#konB.masuk{animation:konNaik .2s ease-out}
+@keyframes konNaik{from{transform:translateY(40%);opacity:0}}
+/* Isian aset meluncur naik saat dibuka */
+#dForm[open]{animation:panelNaik .26s cubic-bezier(.2,.8,.3,1)}
+#dForm[open]::backdrop{animation:pudar .26s;opacity:var(--tarik,1)}
+@keyframes panelNaik{from{transform:translateY(100%)}}
+@keyframes pudar{from{opacity:0}}
+#dForm.ditarik,#dForm.ditarik::backdrop,#dForm.lepas,#dForm.lepas::backdrop{animation:none}
+#dForm.lepas{transition:transform .22s ease-out}
+#dForm.lepas::backdrop{transition:opacity .22s}
+.ajakMulai{background:var(--go)!important;border-color:var(--ink)!important;color:var(--ink)!important;font-weight:700;padding:8px 22px;animation:ajak 1.4s ease-in-out infinite}
+@keyframes ajak{50%{box-shadow:0 0 0 6px #ffd21f66}}
+.jenis button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.jenis .ik{width:22px;height:22px}
+@media(prefers-reduced-motion:reduce){.siapPilih,#konB.masuk,#dForm[open],#dForm[open]::backdrop,.ajakMulai{animation:none}}
 .aksi{display:grid;grid-template-columns:1fr 1.3fr 1.5fr;gap:8px}
 .aksi button{min-height:64px;padding:4px;line-height:1.2;font-weight:700}
 #lain,#nopick,#lainpick{font-weight:600}

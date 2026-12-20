@@ -72,6 +72,22 @@ function tebakan(r) {
   }
   return tebakCache.get(r) || null;
 }
+// Penghantar yang berlaku di titik asal r (penghantar tercatat terdekat ke arah sumber). Graf dihitung sekali per penyulang per ekspor.
+let indukCache = null;
+function indukTerhitung(r) {
+  if (!indukCache) {
+    indukCache = new Map(); setTimeout(() => { indukCache = null; });
+    const per = new Map();
+    for (const t of recs) { const k = ulpRec(t) + '|' + t.penyulang; (per.get(k) || per.set(k, []).get(k)).push(t); }
+    for (const rs of per.values()) for (const [b, a] of grafPenyulang(rs).induk) indukCache.set(b, a);
+  }
+  return indukCache.get(r) || null;
+}
+function hantarEfektif(r, induk = indukTerhitung) {
+  for (let x = r, n = 0; x && n < 20000; x = induk(x), n++) if (x.hantar) return x.hantar;
+  return '';
+}
+const hantarInduk = r => { const a = indukTerhitung(r); return a ? hantarEfektif(a) : ''; };
 function ketSambung(r) {
   if (r.dari === undefined) return '';
   const s = tebakan(r);
@@ -130,7 +146,7 @@ function renderFilterPeta() {
     + (petaLain ? `<div id="pLain"><div><label for="pDari">Dicatat dari</label><input type="date" id="pDari" value="${petaDari}"></div><div><label for="pSampai">sampai</label><input type="date" id="pSampai" value="${petaSampai}"></div></div>
       <div class="chips gulir"><button data-psec="" class="${petaSec.size ? '' : 'on'}">Semua section</button>${unik(recs.filter(r => ulpRec(r) === petaU).map(r => String(r.section))).map(s => `<button data-psec="${s}" class="${petaSec.has(+s) ? 'on' : ''}">S${s}</button>`).join('')}${petaDari || petaSampai ? '<button data-ptgl>Hapus tanggal</button>' : ''}</div>` : '');
   const n = petaTampil().length;
-  $('pXlsx').disabled = $('pKmz').disabled = $('pPdf').disabled = !n;
+  $('pXlsx').disabled = $('pKmz').disabled = $('pPdf').disabled = $('pSld').disabled = !n; angkaTombol('pXlsx', n); angkaTombol('pKmz', n);
 }
 $('pF').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -227,7 +243,8 @@ function teksAsal(t) {
   if (a) return (meter(a, t) <= SATU_TIANG ? 'di tiang yang sama dengan ' : 'sambung dari ') + namaTitik(a) + (t.dari === a.id ? '' : ' (tebakan)');
   return t.dari === '' ? 'awal jaringan' : 'belum tersambung';
 }
-const tombolSambung = t => `<div class="row"><button data-sb="ubah" data-id="${esc(t.id)}">Ubah sambungan</button><button data-sb="putus" data-id="${esc(t.id)}">Jadikan awal</button></div>`;
+const tombolSambung = t => `<div class="row"><button data-sb="ubah" data-id="${esc(t.id)}">Ubah sambungan</button><button data-sb="putus" data-id="${esc(t.id)}">Jadikan awal</button></div>
+  <div class="row"><button data-sb="lateral" data-id="${esc(t.id)}">${t.lateral ? 'Lateral: ' + esc(t.lateral) : 'Beri nama lateral'}</button></div>`;
 function klikTitik(r, e) {
   if (sambungMode) return pilihDekat(e?.latlng || L.latLng(r.lat, r.lon));
   const k = kunciTitikP(r), di = recs.filter(x => ulpRec(x) === petaU && !petaSembunyi.has(x.penyulang) && kunciTitikP(x) === k)
@@ -246,6 +263,14 @@ $('petaAset').addEventListener('click', async e => {
   const t = recs.find(x => x.id === b.dataset.id); if (!t) return;
   pPeta.closePopup();
   if (b.dataset.sb === 'putus') return simpanSambung(t, '');
+  if (b.dataset.sb === 'lateral') { // nama cabang untuk SLD, di titik pertama cabang
+    const v = prompt(`Nama lateral yang dimulai di ${namaTitik(t)} (kosongkan untuk menghapus):`, t.lateral || 'Lat. ');
+    if (v === null) return;
+    const lama = t.lateral, baru = v.trim().replace(/^Lat\.?\s*$/i, '');
+    if (baru) t.lateral = baru; else delete t.lateral;
+    t.ubah = Date.now(); await dbDo(s => s.put(t)).catch(() => { t.lateral = lama; toast('Gagal menyimpan.'); });
+    return gambarPeta();
+  }
   sambungMode = {t};
   $('pInfo').hidden = false;
   $('pInfo').innerHTML = `<span>Ketuk titik asal untuk <b>${esc(namaTitik(t))}</b> (${esc(t.penyulang)}). Ketukan cukup di dekatnya.</span><button data-batal>Batal</button>`;
@@ -302,7 +327,7 @@ $('dpBuat').onclick = async e => {
   const b = e.currentTarget, isi = b.innerHTML; b.disabled = true;
   try {
     const file = await buatPdfPeta(cfg.pdf, s => b.textContent = s);
-    $('dPdf').close(); unduh(file, file.name); bagikan(file);
+    $('dPdf').close(); bagikan(file);
   } catch (x) { toast('Gagal membuat PDF. ' + (x?.message || '')); }
   finally { b.disabled = false; b.innerHTML = isi; }
 };

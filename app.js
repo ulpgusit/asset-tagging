@@ -9,6 +9,10 @@ const ULP = {
 const KONSTRUKSI = ['C1','C2','C4','C5','C7','C8','C9','C11','B1','B2','B4','B5','B7','B8','B9','B11'];
 const KAPASITAS = [16,25,50,100,160,200,250,315,400];
 const SECTION = [1,2,3,4,5,6,7,8,9], LAYER = [1,2,3], JURUSAN = [1,2,3]; // jurusan lebih dari 3 lewat tombol +
+const HANTAR = ['3x150 mm²', '3x95 mm²', '3x70 mm²', '3x35 mm²']; // pilihan cepat penghantar SUTM
+const SAKLAR = ['jtm_ds', 'jtm_lbs', 'jtm_lbsm', 'jtm_recloser']; // ditanya statusnya: NC (masuk) atau NO (lepas)
+// "3x240" atau "3 x 240 mm2" menjadi "3x240 mm²"; tulisan lain dibiarkan
+const rapiHantar = s => { s = String(s || '').trim().replace(/\s+/g, ' '); const m = s.match(/^(.*?)(\d+)\s*[x×]\s*(\d+)\s*(mm2|mm²|mm)?$/i); return m ? `${m[1]}${m[2]}x${m[3]} mm²` : s; };
 // kode, nama, singkatan di peta, warna, kode di Excel (bila berbeda). Urutan ini dipakai di "Aset lain".
 const JENIS = [
   ['jtm_tiang','Tiang','T','#14181f'],
@@ -44,6 +48,7 @@ const IKON = {
   lokasi: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   satelit: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18c-5-5-5-13 0-18"/>',
   peta: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>',
+  sld: '<path d="M2 7h20M8 7v12h9M16 7v4"/><circle cx="16" cy="13.500" r="2.500"/><circle cx="19.500" cy="19" r="2"/>',
   tandai: '<path d="M12 21s7-6.500 7-12a7 7 0 1 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
   batal: '<path d="M6 6l12 12M18 6L6 18"/>',
   balik: '<path d="M4 9a8 8 0 0 1 14-3l2 2M20 3v5h-5M20 15a8 8 0 0 1-14 3l-2-2M4 21v-5h5"/>',
@@ -265,7 +270,7 @@ function nextName(p, u = cfg.ulp) { // nomor tiang berurutan per penyulang di ti
 function openForm(r, edit) {
   if (!cfg.penyulang && !r.penyulang) { openCtx(); return toast('Pilih penyulang dulu.'); }
   editing = !!edit;
-  f = {id: '', ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: '', kon: [], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], acc: null, ...structuredClone(r)};
+  f = {id: '', ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: '', kon: [], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], acc: null, hantar: cfg.hantar || '', ...structuredClone(r)};
   f.dua = !!f.dua || f.kon.length > 1; f.err = ''; f.detail = false; f.pindah = false;
   if (edit) f.ulp = ulpRec(r);
   f.ringkas = !edit && !!r.jenis; // jenis sudah dipilih lewat tombol: langsung ke pertanyaannya
@@ -341,12 +346,14 @@ function renderForm() {
   ${gardu && !tk ? text('kode', 'Kode gardu <small>contoh GS 167, boleh ditulis lain</small>', 'autocapitalize="characters" placeholder="GS 167"') : ''}${gardu ? `<h3>Kapasitas trafo <small>(kVA)</small></h3>${grid('kap', withCur(KAPASITAS, f.kap), f.kap, 5)}` : ''}${f.jenis === 'jtm_gardu' ? `<h3>Tiang gardu</h3><div class="g ikonTeks" style="--c:2"><button data-k="pole" data-v="1" class="${f.dua ? '' : 'on'}" aria-pressed="${!f.dua}">${ikon('satu')}1 pole</button><button data-k="pole" data-v="2" class="${f.dua ? 'on' : ''}" aria-pressed="${!!f.dua}">${ikon('dua')}2 pole</button></div>` : ''}${BERJURUSAN.includes(f.jenis) ? `<h3>Jumlah jurusan</h3>${grid('jur', Array.from({length: Math.max(JURUSAN.length, +f.jur || 0, f.jurMax || 0)}, (_, i) => i + 1), f.jur, 4).replace(/<\/div>$/, '<button data-k="tambahJ" class="plus" aria-label="Tambah pilihan jurusan">+</button></div>')}` : ''}
   ${tk ? '<h3>Informasi tambahan</h3>' + text('vendor', 'Vendor') + text('petunjuk', 'Petunjuk lokasi <small>terisi dari alamat GPS, tambahkan patokan</small>', 'placeholder="contoh: depan gereja, sebelah kios"') + text('lvc', 'Nomor seri LVC', 'autocapitalize="characters"') + text('ket', 'Keterangan tambahan') : ''}
   ${!tiang && !gardu ? text('nama', 'Nama', `placeholder="${esc(contohNama())}"`) : ''}
+  ${SAKLAR.includes(f.jenis) ? `<h3>Status ${esc(j.nama)}</h3>${pilihan('nonc', [['NC', 'NC (masuk)'], ['NO', 'NO (lepas)']], f.nonc || 'NC', 2)}` : ''}
   ${kon}
   ${fotoForm()}
   <h3>Section</h3>${gridSection(f.section)}
   <h3>Layer</h3>${grid('layer', withCur(LAYER, f.layer), f.layer, 6)}
   <details ${f.detail ? 'open' : ''}><summary>Detail lain (merk, nomor seri, keterangan)</summary>
   ${tiang ? text('nama', 'Nama tiang <small>nomor otomatis, boleh diubah</small>') : gardu && !tk ? text('nama', 'Nama <small>kosongkan bila sama dengan kode gardu</small>') : ''}
+  ${text('hantar', 'Penghantar <small>contoh 3x150 mm², terisi dari Lokasi kerja</small>')}${text('lateral', 'Nama lateral <small>hanya di titik pertama cabang, contoh Lat. Somi</small>')}
   ${text('merk', 'Merk')}${tk ? '' : text('vendor', 'Vendor')}${text('seri', 'Nomor seri')}${gd && !tk ? text('lvc', 'Nomor seri LVC', 'autocapitalize="characters"') : ''}${text('tgl', 'Tanggal operasi', 'type="date"')}${tk ? '' : text('ket', 'Keterangan')}</details>`}
   ${f.err ? `<p class="err" role="alert">${esc(f.err)}</p>` : ''}`;
   $('fB').querySelector('details')?.addEventListener('toggle', e => f.detail = e.target.open);
@@ -443,6 +450,8 @@ async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   // Sisa isian dari jenis lain tidak ikut tersimpan.
   if (!isGardu(r.jenis) && !editing) r.kode = r.kap = '';
   if (r.jenis !== 'jtm_gardu') for (const k of ['kat', 'tanpaKode', 'aktif', 'petunjuk', 'lvc']) delete r[k];
+  r.hantar = rapiHantar(r.hantar); r.lateral = String(r.lateral || '').trim(); if (!r.lateral) delete r.lateral;
+  if (SAKLAR.includes(r.jenis)) r.nonc ||= 'NC'; else delete r.nonc;
   if (!r.tanpaKode) { delete r.tanpaKode; delete r.aktif; }
   if (namaDulu) r.ket = [r.ket, 'Dulu ' + namaDulu].filter(Boolean).join(' · '); // gardu yang baru dapat kode: nama sementaranya tetap tercatat
   if (!BERJURUSAN.includes(r.jenis) && !editing) r.jur = '';
@@ -551,7 +560,7 @@ const konSiap = () => !konKurang(cepat) || (toast('2P aktif: pilih konstruksi ti
 function simpanCepat(t, foto) {
   if (Date.now() < kunci) return; // ketukan ganda
   kunci = Date.now() + 1000;
-  const now = Date.now(), r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now};
+  const now = Date.now(), r = {id: crypto.randomUUID(), ulp: cfg.ulp, penyulang: cfg.penyulang, section: cfg.section, layer: cfg.layer, jenis: 'jtm_tiang', kode: '', nama: nextName(cfg.penyulang), kon: [...cepat.kon], kap: '', jur: '', tgl: '', merk: '', vendor: '', seri: '', ket: '', foto: [], lat: t.lat, lon: t.lon, acc: t.acc, buat: now, ubah: now, hantar: cfg.hantar || ''};
   const lain = salinBersama(r);
   recs.push(r, ...lain); terakhir = r.id; ulangCepat(r.kon);
   $('card').hidden = true; refresh(); navigator.vibrate?.(60);
@@ -836,13 +845,16 @@ $('inCepat').onchange = e => {
 function renderCtx() {
   const n = recs.filter(r => r.penyulang === cfg.penyulang && ulpRec(r) === cfg.ulp && r.jenis === 'jtm_tiang').length;
   $('ctxP').innerHTML = esc(cfg.penyulang || (cfg.ulp ? 'Pilih penyulang' : 'Pilih ULP')) + (cfg.ulp ? ` <small>${esc(cfg.ulp)}</small>` : '');
-  $('ctxS').textContent = cfg.penyulang ? `Section ${cfg.section} · Layer ${cfg.layer} · ${n} tiang` : 'Ketuk di sini untuk mulai';
+  $('ctxS').textContent = cfg.penyulang ? `Section ${cfg.section} · Layer ${cfg.layer}${cfg.hantar ? ' · ' + cfg.hantar.replace(' mm²', '') : ''} · ${n} tiang` : 'Ketuk di sini untuk mulai';
   const ps = cfg.ulp ? penyulangUlp(cfg.ulp) : [];
   $('cB').innerHTML = `${wajibPilih ? '<p class="warn">Hari baru: pilih ULP dan penyulang, lalu tekan Mulai.</p>' : ''}<div id="pasang"></div><h3>ULP</h3>${grid('ulp', ulpList(), cfg.ulp, 3)}
   <div class="chips"><button data-k="tambahU">+ ULP lain</button></div><div id="baruU" hidden><label for="uBaru">Nama ULP <small>contoh Lahewa</small></label><div class="row"><input id="uBaru" autocapitalize="words" autocomplete="off"><button data-k="simpanU">Tambahkan</button></div></div>
   ${!cfg.ulp ? '<p>Pilih ULP dulu. Daftar penyulangnya muncul setelah itu.</p>' : `<h3>Penyulang <small>ULP ${esc(cfg.ulp)}</small></h3>${ps.length ? grid('penyulang', ps, cfg.penyulang, 3) : '<p>Belum ada penyulang di ULP ini. Ketuk + Penyulang lain.</p>'}
   <div class="chips"><button data-k="tambah">+ Penyulang lain</button></div><div id="baru" hidden><label for="pBaru">Nama penyulang <small>contoh GMW.06</small></label><div class="row"><input id="pBaru" autocapitalize="characters" autocomplete="off"><button data-k="simpanP">Tambahkan</button></div></div>
-  <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer <small>1 = paling atas</small></h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}${cfg.penyulang ? htmlBersama() : ''}`}`;
+  <h3>Section</h3>${gridSection(cfg.section)}<h3>Layer <small>1 = paling atas</small></h3>${grid('layer', withCur(LAYER, cfg.layer), cfg.layer, 6)}
+  <h3>Penghantar <small>ikut terus, ganti bila penghantar berubah</small></h3>${pilihan('hantar', [...new Set([...HANTAR, cfg.hantar].filter(Boolean))].map(h => [h, h]), cfg.hantar || '', 2)}
+  <div class="chips"><button data-k="hantarLain">+ Penghantar lain</button>${cfg.hantar ? '<button data-k="hantar" data-v="">Kosongkan</button>' : ''}</div><div id="baruH" hidden><label for="hBaru">Penghantar <small>contoh 3x240 mm² atau AAAC 3x70</small></label><div class="row"><input id="hBaru" autocomplete="off"><button data-k="simpanH">Pakai</button></div></div>
+  ${cfg.penyulang ? htmlBersama() : ''}`}`;
   $('cT').textContent = wajibPilih ? 'Lokasi kerja hari ini' : 'Lokasi kerja';
   $('cSelesai').textContent = wajibPilih ? 'Mulai' : 'Selesai'; $('cSelesai').disabled = wajibPilih && !cfg.penyulang;
   $('cSelesai').classList.toggle('ajakMulai', wajibPilih && !!cfg.penyulang); // lokasi sudah dipilih: tombol Mulai disorot
@@ -885,6 +897,12 @@ $('cB').onclick = e => {
   if (k === 'pasang') { const a = ajakan; ajakan = null; a?.prompt(); return tampilPasang(); }
   if (k === 'tambah') { $('baru').hidden = false; return $('pBaru').focus(); }
   if (k === 'tambahU') { $('baruU').hidden = false; return $('uBaru').focus(); }
+  if (k === 'hantarLain') { $('baruH').hidden = false; return $('hBaru').focus(); }
+  if (k === 'hantar' || k === 'simpanH') { // penghantar ikut terus untuk aset berikutnya
+    const h = k === 'hantar' ? v : rapiHantar($('hBaru').value);
+    if (k === 'simpanH' && !h) return toast('Tulis penghantarnya, contoh 3x240 mm².');
+    cfg.hantar = cfg.hantar === h && k === 'hantar' ? '' : h; saveCfg(); return renderCtx();
+  }
   if (k === 'simpanU') {
     const u = $('uBaru').value.trim().replace(/^ULP\s+/i, '').replace(/\s+/g, ' ').replace(/(^|\s)\S/g, c => c.toUpperCase());
     if (u.length < 2) return toast('Tulis nama ULP, contoh Lahewa.');
@@ -947,7 +965,7 @@ function renderData() {
   $('dH').innerHTML = (hs.length > 1 ? ['', ...hs].map(h => `<button data-h="${h}" class="${h === filterHari ? 'on' : ''}">${h ? labelHari(h) : 'Semua hari'}</button>`).join('') : '')
     + (ntk ? `<button data-tk class="${filterTK ? 'on' : ''}">Gardu tanpa kode (${ntk})</button>` : '');
   const rows = recs.filter(cocok()).reverse(), n = sasaranPindah(rows).length;
-  $('dXlsx').disabled = $('dKmz').disabled = !rows.length;
+  $('dXlsx').disabled = $('dKmz').disabled = !rows.length; angkaTombol('dXlsx', rows.length); angkaTombol('dKmz', rows.length);
   const count = JENIS.map(j => [j.nama, rows.filter(r => r.jenis === j.id).length]).filter(x => x[1]);
   $('dS').textContent = rows.length ? count.map(([n, c]) => `${c} ${n}`).join(', ') : recs.length ? 'Tidak ada data yang cocok.' : 'Belum ada data. Tekan Foto atau Simpan untuk mencatat aset pertama.';
   const semua = rows.length && rows.every(r => dipilih.has(r.id));
@@ -1031,14 +1049,21 @@ function recsFor(u, p) {
 const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.section, r.layer, r.lat, r.lon, r.kon.join(', '), /^\d{4}-\d\d-\d\d$/.test(r.tgl) ? {date: r.tgl} : r.tgl, r.kap, r.jur, r.merk, r.vendor, r.seri, ketLengkap(r)];
 /* Keterangan gardu di Excel/KMZ berpola tetap supaya bisa disaring dan dimuat kembali:
    "Gardu Sisip · TANPA KODE · Belum aktif · Petunjuk: … · LVC: … · keterangan lain" (Gardu Eksisting tidak ditulis) */
-const ketLengkap = r => r.jenis !== 'jtm_gardu' ? [ketSambung(r), r.ket].filter(Boolean).join(' · ') : [ketSambung(r),r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
+// Data jaringan untuk SLD, ditulis di depan keterangan: "Sambung dari …", "Lateral: …", "Status NO", "Penghantar: …" (hanya di titik yang penghantarnya berganti)
+const ketJaringan = r => [ketSambung(r), r.lateral && 'Lateral: ' + r.lateral, SAKLAR.includes(r.jenis) && r.nonc && 'Status ' + r.nonc, r.hantar && r.hantar !== hantarInduk(r) && 'Penghantar: ' + r.hantar];
+const ketLengkap = r => r.jenis !== 'jtm_gardu' ? [...ketJaringan(r), r.ket].filter(Boolean).join(' · ') : [...ketJaringan(r), r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
   r.petunjuk && 'Petunjuk: ' + r.petunjuk, r.lvc && 'LVC: ' + r.lvc, r.ket].filter(Boolean).join(' · ');
 function uraiKet(r) {
   { // "Sambung dari FK.03.12" atau "Awal jaringan" (semua jenis): dicocokkan ke titiknya setelah semua baris dimuat
     const sisa = [];
     for (const b of String(r.ket || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
       const m = b.match(/^Sambung dari\s+(.+)$/i);
-      if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) r.dari = ''; else sisa.push(b);
+      let n;
+      if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) r.dari = '';
+      else if ((n = b.match(/^Lateral:\s*(.+)$/i))) r.lateral = n[1];
+      else if ((n = b.match(/^Status (NO|NC)$/i)) && SAKLAR.includes(r.jenis)) r.nonc = n[1].toUpperCase();
+      else if ((n = b.match(/^Penghantar:\s*(.+)$/i))) r.hantar = rapiHantar(n[1]);
+      else sisa.push(b);
     }
     r.ket = sisa.join(' · ');
   }
@@ -1072,32 +1097,48 @@ async function ekspor(fmt, daftar, p, b, garis) { // b: tombol yang ditekan, men
   const isi = b.innerHTML; b.disabled = true;
   try {
     const file = await makeFile(fmt, daftar, p, (i, n) => { b.textContent = `Foto ${i} dari ${n}`; }, garis);
-    unduh(file, file.name); bagikan(file); return true;
+    bagikan(file); return true;
   } catch (x) { toast('Gagal membuat file. ' + (x?.message || '')); return false; }
   finally { b.disabled = false; b.innerHTML = isi; }
 }
-// Setelah export: dialog bagikan. Chrome Android menolak berbagi xlsx, kmz, gpx, dan zip langsung dari web,
-// jadi di sana petugas diarahkan ke WhatsApp dan melampirkan file yang baru diunduh.
+// Setelah file dibuat: layar "File siap". Petugas memilih sendiri: Bagikan (file langsung terlampir di aplikasi tujuan),
+// Simpan ke… (pilih folder atau Google Drive), atau Unduh. Pilihan hanya muncul bila HP/browser mendukungnya:
+// Chrome Android mengizinkan berbagi PDF, SVG, dan gambar, tetapi belum untuk xlsx, kmz, gpx, dan zip.
+const KET_FILE = {xlsx: 'Excel', kmz: 'KMZ Google Earth', gpx: 'GPX', zip: 'ZIP', pdf: 'PDF', svg: 'SVG'};
+let fileSiap = null;
+const ukuranFile = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 function bagikan(file) {
-  const android = /Android/.test(navigator.userAgent);
-  let bisa = false; try { bisa = !android && !!navigator.canShare?.({files: [file]}); } catch {}
-  const cara = '<p>Untuk mengirim filenya: buka chat, ketuk ikon lampiran, pilih <b>Dokumen</b>, lalu pilih file ini. Biasanya ada di urutan teratas.</p>';
-  const isi = (tombol, petunjuk) => {
-    $('gB').innerHTML = `<p>File sudah diunduh ke HP:<br><b class="nama">${esc(file.name)}</b></p>${petunjuk}`;
-    $('gKirim').hidden = !tombol; $('gKirim').innerHTML = tombol ? ikon('bagi') + tombol : '';
-  };
-  const lewatWa = () => {
-    isi(android ? 'Buka WhatsApp' : '', cara);
-    $('gKirim').onclick = () => { location.href = 'whatsapp://send?text=' + encodeURIComponent(file.name); };
-  };
-  if (bisa) {
-    isi('Bagikan', '<p>Kirim ke WhatsApp, email, atau aplikasi lain.</p>');
-    $('gKirim').onclick = async () => {
-      try { await navigator.share({files: [file]}); $('dBagi').close(); }
-      catch (e) { if (e?.name !== 'AbortError') lewatWa(); } // AbortError: pengguna menutup sendiri
-    };
-  } else lewatWa();
+  fileSiap = file;
+  let bisaBagi = false; try { bisaBagi = !!navigator.canShare?.({files: [file]}); } catch {}
+  const bisaPilih = typeof window.showSaveFilePicker === 'function', ext = file.name.split('.').pop().toLowerCase(), jenis = KET_FILE[ext] || ext.toUpperCase();
+  const tombol = (g, ik, judul, ket, utama) => `<button data-g="${g}"${utama ? ' class="go"' : ''}>${ikon(ik)}<span><b>${judul}</b><small>${ket}</small></span></button>`;
+  $('gB').innerHTML = `<p class="nama"><b>${esc(file.name)}</b><br><small>${jenis} · ${ukuranFile(file.size)}</small></p><div class="aksiFile">
+    ${bisaBagi ? tombol('bagi', 'bagi', 'Bagikan', 'WhatsApp, email, Drive, atau aplikasi lain. File langsung terlampir.', true) : ''}
+    ${bisaPilih ? tombol('simpan', 'unduh', 'Simpan ke…', 'Pilih folder di HP atau Google Drive', !bisaBagi) : ''}
+    ${tombol('unduh', 'unduh', 'Unduh', 'Langsung ke folder Download', !bisaBagi && !bisaPilih)}</div>
+    ${bisaBagi ? '' : `<p><small>Browser di HP ini belum mengizinkan file ${jenis} dibagikan langsung. Simpan dulu, lalu di WhatsApp ketuk ikon lampiran, pilih <b>Dokumen</b>, dan pilih file ini.</small></p>`}`;
   if (!$('dBagi').open) $('dBagi').showModal();
+}
+async function simpanKe(f) {
+  const ext = '.' + f.name.split('.').pop().toLowerCase(), mime = /^[\w.+-]+\/[\w.+-]+$/.test(f.type) ? f.type : 'application/octet-stream';
+  const h = await window.showSaveFilePicker({suggestedName: f.name, types: [{description: KET_FILE[ext.slice(1)] || ext, accept: {[mime]: [ext]}}]});
+  const w = await h.createWritable(); await w.write(f); await w.close();
+}
+$('gB').onclick = async e => {
+  const b = e.target.closest('[data-g]'); if (!b || !fileSiap) return;
+  const f = fileSiap, g = b.dataset.g, keDownload = () => { unduh(f, f.name); $('dBagi').close(); toast(f.name + ' tersimpan di folder Download.'); };
+  if (g === 'bagi') {
+    try { await navigator.share({files: [f], title: f.name}); $('dBagi').close(); }
+    catch (x) { if (x?.name !== 'AbortError') toast('Tidak bisa dibagikan. Pakai Simpan ke… atau Unduh.'); } // AbortError: petugas menutup sendiri
+  } else if (g === 'simpan') {
+    try { await simpanKe(f); $('dBagi').close(); toast(f.name + ' tersimpan.'); }
+    catch (x) { if (x?.name !== 'AbortError') keDownload(); }
+  } else keDownload();
+};
+// Jumlah data yang akan diekspor, sebagai lencana kecil di tombol (Data aset dan Peta aset sering tersaring)
+function angkaTombol(id, n) {
+  const b = $(id); let s = b.querySelector('.n'); if (!s) { s = document.createElement('small'); s.className = 'n'; b.append(s); }
+  s.textContent = n || ''; s.hidden = !n; b.setAttribute('aria-label', `${b.textContent.replace(/\d+$/, '').trim()}, ${n} data`);
 }
 function unduh(blob, nama) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama; document.body.append(a); a.click(); a.remove();
@@ -1110,7 +1151,8 @@ function renderExp() {
   const dipilih = dalam.filter(r => !pilih || r.penyulang === pilih), n = dipilih.length, nf = dipilih.reduce((s, r) => s + (r.foto?.length || 0), 0);
   $('eB').innerHTML = `${recs.length ? `<h3>ULP <small>satu file untuk satu ULP</small></h3><div class="g" style="--c:2">${ulpAda().map(u => `<button data-u="${esc(u)}" class="${u === pilihU ? 'on' : ''}">${esc(u)} (${recs.filter(r => ulpRec(r) === u).length})</button>`).join('')}</div>
   <h3>Penyulang</h3><div class="g" style="--c:2"><button data-p="" class="${pilih ? '' : 'on'}">Semua di ULP ini (${dalam.length})</button>${ps.map(p => `<button data-p="${esc(p)}" class="${p === pilih ? 'on' : ''}">${esc(p)} (${dalam.filter(r => r.penyulang === p).length})</button>`).join('')}</div>` : '<p>Belum ada data untuk diekspor.</p>'}
-  <h3>Pilih format${nf ? ` <small>(${nf} foto)</small>` : ''}</h3><div class="g format" style="--c:3">${[['xlsx', 'excel', 'Excel', 'format template'], ['kmz', 'satelit', 'KMZ', 'Google Earth, ada foto'], ['gpx', 'rute', 'GPX', 'aplikasi GPS, tanpa foto']].map(([k, i, t, s]) => `<button class="go" data-a="${k}" ${n ? '' : 'disabled'}>${ikon(i)}<b>${t}</b><small>${s}</small></button>`).join('')}</div>
+  <h3>Pilih format${nf ? ` <small>(${nf} foto)</small>` : ''}</h3><div class="g format" style="--c:2">${[['xlsx', 'excel', 'Excel', 'format template'], ['kmz', 'satelit', 'KMZ', 'Google Earth, ada foto'], ['gpx', 'rute', 'GPX', 'aplikasi GPS, tanpa foto'], ['sld', 'sld', 'SLD', 'diagram, PDF atau SVG']].map(([k, i, t, s]) => `<button class="go" data-a="${k}" ${n ? '' : 'disabled'}>${ikon(i)}<b>${t}</b><small>${s}</small></button>`).join('')}</div>
+  <div class="chips keP"><button data-a="kePeta">PDF peta ada di Peta aset: buka</button></div>
   <p><b>Buka file Excel dengan aplikasi Microsoft Excel.</b> Google Spreadsheet tidak menampilkan fotonya.</p>
   <p>${b ? `<span class="warn">${b} data belum diekspor ke Excel.</span> ` : ''}Data hanya tersimpan di HP ini. Export ke Excel setiap selesai kerja sebagai cadangan, karena hanya Excel yang bisa dimuat kembali.</p>
   ${nf ? `<h3>Letak foto di Excel</h3><div class="g" style="--c:2"><button data-sel="0" class="${cfg.fotoSel ? '' : 'on'}">Di atas sel<br><small>disarankan</small></button><button data-sel="1" class="${cfg.fotoSel ? 'on' : ''}">Di dalam sel<br><small>khusus Microsoft Excel</small></button></div><div class="chips"><button data-a="zip">Unduh semua foto asli (zip)</button></div>` : ''}
@@ -1126,6 +1168,8 @@ $('eB').onclick = async e => {
   if ('p' in b.dataset) { pilih = b.dataset.p; return renderExp(); }
   if ('sel' in b.dataset) { cfg.fotoSel = b.dataset.sel === '1'; saveCfg(); return renderExp(); }
   if (b.dataset.a === 'muat') return $('file').click();
+  if (b.dataset.a === 'kePeta') { $('dExp').close(); return $('peta').click(); }
+  if (b.dataset.a === 'sld') return bukaSld(pilihU, pilih);
   const t = Date.now(), u = pilihU, p = pilih;
   if (await ekspor(b.dataset.a, recsFor(u, p), labelFile(u, p), b) && b.dataset.a === 'xlsx') exported(t, u, p);
 };

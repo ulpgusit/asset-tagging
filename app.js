@@ -455,6 +455,8 @@ async function simpanForm(foto) { // foto: janji berisi gambar, atau kosong
   if (!r.tanpaKode) { delete r.tanpaKode; delete r.aktif; }
   if (namaDulu) r.ket = [r.ket, 'Dulu ' + namaDulu].filter(Boolean).join(' · '); // gardu yang baru dapat kode: nama sementaranya tetap tercatat
   if (!BERJURUSAN.includes(r.jenis) && !editing) r.jur = '';
+  const asal = editing && recs.find(x => x.id === r.id);
+  if (asal && (asal.penyulang !== r.penyulang || ulpRec(asal) !== ulpRec(r))) lepasSambungan(r); // pindah penyulang
   const now = Date.now();
   r.id ||= crypto.randomUUID(); r.buat ||= now; r.ubah = now;
   $('fSave').disabled = $('fFoto').disabled = true;
@@ -1022,11 +1024,13 @@ async function hapusBanyak(rows) {
     toast(`${rows.length} data dikembalikan.`);
   });
 }
+function lepasSambungan(r) { for (const k of ['dari', 'kunci', 'awalP', 'ruasOk', 'ujung']) delete r[k]; }
 async function pindahkan(rows, u, p) {
   let n = parseInt(nextName(p, u).slice(p.length + 1));
   rows.filter(r => r.jenis === 'jtm_tiang' && r.nama.startsWith(r.penyulang + '.')).sort((a, b) => natural(a.nama, b.nama)).forEach(r => { r.nama = `${p}.${String(n++).padStart(2, '0')}`; });
   const now = Date.now(); rows.forEach(r => {
     const tk = r.tanpaKode && polaTanpaKode(r.penyulang).test(r.nama) && (r.penyulang !== p || ulpRec(r) !== u);
+    if (r.penyulang !== p || ulpRec(r) !== u) lepasSambungan(r); // sambungan lama menunjuk ke penyulang asal
     r.ulp = u; r.penyulang = p; r.ubah = now;
     if (tk) r.nama = namaTanpaKode(p, u); // nama sementara gardu mengikuti penyulang baru
   });
@@ -1050,7 +1054,8 @@ const toRow = r => [r.penyulang, r.kode, r.nama, jenisOf(r.jenis).excel, r.secti
 /* Keterangan gardu di Excel/KMZ berpola tetap supaya bisa disaring dan dimuat kembali:
    "Gardu Sisip · TANPA KODE · Belum aktif · Petunjuk: … · LVC: … · keterangan lain" (Gardu Eksisting tidak ditulis) */
 // Data jaringan untuk SLD, ditulis di depan keterangan: "Sambung dari …", "Lateral: …", "Status NO", "Penghantar: …" (hanya di titik yang penghantarnya berganti)
-const ketJaringan = r => [ketSambung(r), r.lateral && 'Lateral: ' + r.lateral, SAKLAR.includes(r.jenis) && r.nonc && 'Status ' + r.nonc, r.hantar && r.hantar !== hantarInduk(r) && 'Penghantar: ' + r.hantar];
+// Hasil Periksa jaringan: "Titik awal penyulang", "Ujung jaringan" (ujung bukan C4 yang dipastikan), "Ruas diperiksa" (plong panjang atau cabang yang dipastikan)
+const ketJaringan = r => [r.awalP && 'Titik awal penyulang', ketSambung(r), r.ujung && 'Ujung jaringan', r.ruasOk && 'Ruas diperiksa', r.lateral && 'Lateral: ' + r.lateral, SAKLAR.includes(r.jenis) && r.nonc && 'Status ' + r.nonc, r.hantar && r.hantar !== hantarInduk(r) && 'Penghantar: ' + r.hantar];
 const ketLengkap = r => r.jenis !== 'jtm_gardu' ? [...ketJaringan(r), r.ket].filter(Boolean).join(' · ') : [...ketJaringan(r), r.kat && r.kat !== KATEGORI_GARDU[0] && 'Gardu ' + r.kat, r.tanpaKode && TANPA_KODE, r.tanpaKode && (r.aktif ? 'Sudah aktif' : 'Belum aktif'),
   r.petunjuk && 'Petunjuk: ' + r.petunjuk, r.lvc && 'LVC: ' + r.lvc, r.ket].filter(Boolean).join(' · ');
 function uraiKet(r) {
@@ -1059,7 +1064,10 @@ function uraiKet(r) {
     for (const b of String(r.ket || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
       const m = b.match(/^Sambung dari\s+(.+)$/i);
       let n;
-      if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) r.dari = '';
+      if (m) r.dariNama = m[1]; else if (/^awal jaringan$/i.test(b)) { r.dari = ''; r.kunci = true; }
+      else if (/^titik awal penyulang$/i.test(b)) { r.dari = ''; r.kunci = true; r.awalP = true; }
+      else if (/^ujung jaringan$/i.test(b)) r.ujung = true;
+      else if (/^ruas diperiksa$/i.test(b)) r.ruasOk = true;
       else if ((n = b.match(/^Lateral:\s*(.+)$/i))) r.lateral = n[1];
       else if ((n = b.match(/^Status (NO|NC)$/i)) && SAKLAR.includes(r.jenis)) r.nonc = n[1].toUpperCase();
       else if ((n = b.match(/^Penghantar:\s*(.+)$/i))) r.hantar = rapiHantar(n[1]);
@@ -1169,7 +1177,7 @@ $('eB').onclick = async e => {
   if ('sel' in b.dataset) { cfg.fotoSel = b.dataset.sel === '1'; saveCfg(); return renderExp(); }
   if (b.dataset.a === 'muat') return $('file').click();
   if (b.dataset.a === 'kePeta') { $('dExp').close(); return $('peta').click(); }
-  if (b.dataset.a === 'sld') return bukaSld(pilihU, pilih);
+  if (b.dataset.a === 'sld') { const u = pilihU, ps = pilih ? [pilih] : unik(recs.filter(r => ulpRec(r) === u).map(r => r.penyulang)); return periksaLalu(u, ps, 'sld', x => bukaSld(u, pilih ? x : undefined)); }
   const t = Date.now(), u = pilihU, p = pilih;
   if (await ekspor(b.dataset.a, recsFor(u, p), labelFile(u, p), b) && b.dataset.a === 'xlsx') exported(t, u, p);
 };
@@ -1364,7 +1372,7 @@ async function importFile(file, lapor = () => {}) {
   recs.push(...baru);
   for (const r of baru) if (r.dariNama !== undefined) { // sambungan cabang dari Excel
     const a = recs.find(x => x.penyulang === r.penyulang && ulpRec(x) === ulpRec(r) && namaTitik(x) === r.dariNama);
-    if (a && a !== r) r.dari = a.id; else r.ket = ['Sambung dari ' + r.dariNama, r.ket].filter(Boolean).join(' · ');
+    if (a && a !== r) { r.dari = a.id; r.kunci = true; } else r.ket = ['Sambung dari ' + r.dariNama, r.ket].filter(Boolean).join(' · ');
     delete r.dariNama;
   }
   if (baru.length) await dbDo(s => { baru.forEach(r => s.put(r)); }).catch(e => { recs = recs.filter(r => !baru.includes(r)); throw e; });

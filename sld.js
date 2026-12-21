@@ -59,7 +59,7 @@ function susunSld(u, p) {
   const nilai = e => [e.lateral ? 0 : 1, luas(e.hantar), e.panjang + (total.get(e.ke) || 0)];
   const lebihUtama = (a, b) => { const x = nilai(a), y = nilai(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
   const utama = es => es.reduce((m, e) => !m || lebihUtama(e, m) ? e : m, null);
-  const urutAkar = akar.filter(k => lihat.has(k)).sort((a, b) => (SUMBER.includes(b.jenis) - SUMBER.includes(a.jenis)) || (total.get(b) || 0) - (total.get(a) || 0));
+  const urutAkar = akar.filter(k => lihat.has(k)).sort((a, b) => (!!b.awalP - !!a.awalP) || (SUMBER.includes(b.jenis) - SUMBER.includes(a.jenis)) || (total.get(b) || 0) - (total.get(a) || 0));
   return {u, p, akar: urutAkar, kids, tempel: k => tempel.get(k) || [], utama, total, jumlah: rs.length,
     panjang: urutAkar.reduce((s, k) => s + (total.get(k) || 0), 0), tiang: rs.filter(r => r.jenis === 'jtm_tiang').length};
 }
@@ -400,4 +400,5 @@ $('slBuat').onclick = async e => {
   } catch (x) { console.error(x); toast('Gagal membuat SLD. ' + (x?.message || '')); }
   finally { b.disabled = false; b.innerHTML = isi; }
 };
-$('pSld').onclick = () => bukaSld(petaU, petaPs()); // dari Peta aset: penyulang yang sedang tampil
+// dari Peta aset: penyulang yang sedang tampil, sesudah Periksa jaringan (cek.js)
+$('pSld').onclick = () => { const u = petaU; periksaLalu(u, petaPs(), 'sld', ps => bukaSld(u, ps), true); };
